@@ -37,8 +37,12 @@ public final class ConfigScreen extends Screen {
         toggle(left + 130, 162, 126, "Без Шипов", () -> c.skipThorns, () -> c.skipThorns = !c.skipThorns);
         toggle(left, 183, 126, "Уведомление", () -> c.notify, () -> c.notify = !c.notify);
         toggle(left + 130, 183, 126, "Звук", () -> c.sound, () -> c.sound = !c.sound);
+        toggle(left, 212, 82, "Мод", () -> c.enabled, () -> c.enabled = !c.enabled);
+        addDrawableChild(ButtonWidget.builder(Text.literal("§dПоиск вещи"),
+                button -> client.setScreen(new SearchScreen(this)))
+                .dimensions(left + 86, 212, 90, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Готово"), button -> close())
-                .dimensions(width / 2 - 100, 212, 200, 20).build());
+                .dimensions(left + 180, 212, 76, 20).build());
     }
 
     private void row(int x, int y, String label, BooleanSupplier state, Runnable flip,

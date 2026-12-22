@@ -31,6 +31,12 @@ public final class ModConfig {
     public long leggingsPrice = 0L;
     public long bootsPrice = 0L;
 
+    public boolean enabled = true;
+    // Purple highlight for any item found by name.
+    public boolean search = true;
+    public String searchName = "";
+    public long searchPrice = 0L; // 0 = any price
+
     public static ModConfig get() {
         return instance;
     }

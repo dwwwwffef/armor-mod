@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "armor_indication",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "name": "Armor Indication",
   "description": "Netherite armor icons and auction highlighting for Protection V / Unbreaking V items. Press U for settings.",
   "authors": ["Codex"],

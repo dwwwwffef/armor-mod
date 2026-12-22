@@ -40,7 +40,7 @@ public abstract class HandledScreenMixin {
     @Inject(method = "render", at = @At("TAIL"))
     private void armorIndication$notice(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         ModConfig config = ModConfig.get();
-        if (!config.notify && !config.sound) {
+        if (!config.enabled || (!config.notify && !config.sound)) {
             return;
         }
         int count = 0;

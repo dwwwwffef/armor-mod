@@ -21,7 +21,7 @@ public final class NetheriteArmorTextureManager {
     }
 
     public static Optional<Identifier> getReplacementTexture(ItemStack stack) {
-        if (!ModConfig.get().icons) {
+        if (!ModConfig.get().enabled || !ModConfig.get().icons) {
             return Optional.empty();
         }
         ArmorTextureVariant variant = NetheriteArmorEnchantmentUtil.resolveTextureVariant(stack);
