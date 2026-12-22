@@ -110,7 +110,7 @@ public final class AuctionHighlighter {
         return text.replaceAll("§.", "").toLowerCase(Locale.ROOT).replace('ё', 'е');
     }
 
-    private static OptionalLong lotPrice(ItemStack stack) {
+    public static OptionalLong lotPrice(ItemStack stack) {
         LoreComponent lore = stack.get(DataComponentTypes.LORE);
         if (lore == null) {
             return OptionalLong.empty();

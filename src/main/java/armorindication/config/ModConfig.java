@@ -54,6 +54,16 @@ public final class ModConfig {
     public int crossbowQuickCharge = 3;
     public int crossbowUnbreaking = 3;
 
+    // Price parser.
+    public boolean parser = true;
+    public int discount = 10;
+    public int parserSeconds = 5;
+    public boolean parserSameEnchants = true;
+    public java.util.List<Deal> deals = new java.util.ArrayList<>();
+
+    public record Deal(String key, String name, long average, int discount, long suggested, int lots) {
+    }
+
     public static ModConfig get() {
         return instance;
     }

@@ -1,5 +1,6 @@
 {
   "modmenu.nameTranslation.armor_indication": "Armor Indication",
   "key.category.armor_indication.main": "Armor Indication",
-  "key.armor_indication.menu": "Открыть настройки"
+  "key.armor_indication.menu": "Открыть настройки",
+  "key.armor_indication.parse": "Узнать цену предмета"
 }

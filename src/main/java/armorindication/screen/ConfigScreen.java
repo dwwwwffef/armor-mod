@@ -19,6 +19,9 @@ public final class ConfigScreen extends Screen {
     protected void init() {
         ModConfig c = ModConfig.get();
         int left = width / 2 - 128;
+        addDrawableChild(ButtonWidget.builder(Text.literal("§eПарсер цен"),
+                button -> client.setScreen(new ParserScreen(this)))
+                .dimensions(width / 2 + 56, 2, 72, 16).build());
         row(left, 30, "Шлем", () -> c.helmet, () -> c.helmet = !c.helmet,
                 c.helmetPrice, v -> c.helmetPrice = v, "общая");
         row(left, 51, "Нагрудник", () -> c.chestplate, () -> c.chestplate = !c.chestplate,

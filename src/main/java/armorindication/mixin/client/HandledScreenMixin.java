@@ -1,6 +1,8 @@
 package armorindication.mixin.client;
 
+import armorindication.ArmorIndicationClient;
 import armorindication.config.ModConfig;
+import armorindication.parser.PriceAnalyzer;
 import armorindication.render.NetheriteArmorTextureManager;
 import armorindication.util.AuctionHighlighter;
 import java.util.HashSet;
@@ -8,6 +10,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.sound.SoundEvents;
@@ -26,16 +29,32 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(HandledScreen.class)
 public abstract class HandledScreenMixin {
     @Shadow protected int x;
+    @Shadow protected Slot focusedSlot;
     @Shadow protected int y;
     @Shadow protected int backgroundWidth;
     @Shadow @Final protected ScreenHandler handler;
 
     /** Lots already announced on this screen, so the sound plays once for each. */
     @Unique private final Set<String> armorIndication$announced = new HashSet<>();
+
+    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
+    private void armorIndication$parsePrice(KeyInput input, CallbackInfoReturnable<Boolean> cir) {
+        ModConfig config = ModConfig.get();
+        if (config.enabled && config.parser && ArmorIndicationClient.parseKey.matchesKey(input)) {
+            PriceAnalyzer.analyze(handler.slots, focusedSlot);
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "render", at = @At("TAIL"))
+    private void armorIndication$parserNotice(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        PriceAnalyzer.renderNotice(context, x, y);
+    }
 
     @Inject(method = "render", at = @At("TAIL"))
     private void armorIndication$notice(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
