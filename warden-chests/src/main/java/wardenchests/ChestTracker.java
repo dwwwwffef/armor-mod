@@ -123,7 +123,7 @@ public final class ChestTracker {
         if (config.wardenParticles && ticks % 5 == 0) {
             for (ChestConfig.Chest chest : nearest(client, world)) {
                 boolean danger = wardenDistance(chest) <= DANGER;
-                if ((danger || lootable(chest)) && distance(client, chest) < 48) {
+                if (highlighted(chest) && distance(client, chest) < 48) {
                     for (int i = 0; i < 3; i++) {
                         client.world.addParticleClient(
                                 danger ? new DustParticleEffect(0xFF0000, 1.5F) : ParticleTypes.HAPPY_VILLAGER,
@@ -132,6 +132,15 @@ public final class ChestTracker {
                 }
             }
         }
+    }
+
+    /**
+     * Only these are highlighted: a minute or less before opening (or already ready),
+     * and for an open chest a minute or less before it closes.
+     */
+    private static boolean highlighted(ChestConfig.Chest chest) {
+        long left = chest.readyAt - System.currentTimeMillis();
+        return left <= 60_000L && (!chest.open || left > 0);
     }
 
     private static void findWardens(MinecraftClient client) {
@@ -326,7 +335,7 @@ public final class ChestTracker {
             Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
             double away = distance(client, chest);
             // Behind the camera the projection would be mirrored.
-            if (centre.subtract(eye).dotProduct(look) <= 0.3) {
+            if (!highlighted(chest) || centre.subtract(eye).dotProduct(look) <= 0.3) {
                 continue;
             }
             Vec3d point = client.gameRenderer.project(centre);
