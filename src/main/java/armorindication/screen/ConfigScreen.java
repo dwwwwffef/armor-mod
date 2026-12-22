@@ -19,6 +19,9 @@ public final class ConfigScreen extends Screen {
     protected void init() {
         ModConfig c = ModConfig.get();
         int left = width / 2 - 128;
+        addDrawableChild(ButtonWidget.builder(Text.literal("§3Варден"),
+                button -> client.setScreen(new WardenScreen(this)))
+                .dimensions(width / 2 - 128, 2, 72, 16).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("§eПарсер цен"),
                 button -> client.setScreen(new ParserScreen(this)))
                 .dimensions(width / 2 + 56, 2, 72, 16).build());
