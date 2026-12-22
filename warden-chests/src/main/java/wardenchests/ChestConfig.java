@@ -37,6 +37,7 @@ public final class ChestConfig {
         public int z;
         public long readyAt; // opening time, or closing time when open
         public boolean open;
+        public String kind; // "barrel", "ender" or null for a plain chest
         public boolean trial; // "Сундук испытаний", needs a key
     }
 

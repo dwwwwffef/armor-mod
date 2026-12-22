@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -13,6 +14,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.block.AbstractChestBlock;
 import net.minecraft.block.BarrelBlock;
+import net.minecraft.item.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.Block;
 import net.minecraft.block.VaultBlock;
 import net.minecraft.client.MinecraftClient;
@@ -38,6 +43,8 @@ public final class ChestTracker {
     /** A chest this close to a warden is marked red. */
     private static final double DANGER = 10.0;
     private static final List<Entity> WARDENS = new ArrayList<>();
+    /** Boxes and particles are hidden farther away than this; the list still keeps the chest. */
+    private static final double VIEW_RANGE = 500.0;
     private static int ticks;
     private static boolean changed;
     private static int labels;
@@ -123,7 +130,7 @@ public final class ChestTracker {
         if (config.wardenParticles && ticks % 5 == 0) {
             for (ChestConfig.Chest chest : nearest(client, world)) {
                 boolean danger = wardenDistance(chest) <= DANGER;
-                if (highlighted(chest) && distance(client, chest) < 48) {
+                if (highlighted(chest) && distance(client, chest) < 48) { // particles are only visible nearby
                     for (int i = 0; i < 3; i++) {
                         client.world.addParticleClient(
                                 danger ? new DustParticleEffect(0xFF0000, 1.5F) : ParticleTypes.HAPPY_VILLAGER,
@@ -222,6 +229,17 @@ public final class ChestTracker {
             }
         }
         chests.forEach((pos, seen) -> remember(world, pos, seen));
+        for (ChestConfig.Chest chest : ChestConfig.get().chests) {
+            BlockPos pos = new BlockPos(chest.x, chest.y, chest.z);
+            if (chest.world.equals(world) && chests.containsKey(pos)) {
+                Block block = client.world.getBlockState(pos).getBlock();
+                String kind = block instanceof BarrelBlock ? "barrel" : block == Blocks.ENDER_CHEST ? "ender" : null;
+                if (!Objects.equals(kind, chest.kind)) {
+                    chest.kind = kind;
+                    changed = true;
+                }
+            }
+        }
     }
 
     private static void remember(String world, BlockPos pos, Seen seen) {
@@ -335,7 +353,7 @@ public final class ChestTracker {
             Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
             double away = distance(client, chest);
             // Behind the camera the projection would be mirrored.
-            if (!highlighted(chest) || centre.subtract(eye).dotProduct(look) <= 0.3) {
+            if (away > VIEW_RANGE || !highlighted(chest) || centre.subtract(eye).dotProduct(look) <= 0.3) {
                 continue;
             }
             Vec3d point = client.gameRenderer.project(centre);
@@ -369,6 +387,19 @@ public final class ChestTracker {
         return left > 0 ? clock : "ГОТОВ";
     }
 
+    private static final int PANEL = 156;
+    private static final int ROW = 19;
+
+    private static ItemStack icon(ChestConfig.Chest chest) {
+        if (chest.trial) {
+            return new ItemStack(Items.TRIAL_KEY);
+        }
+        if ("barrel".equals(chest.kind)) {
+            return new ItemStack(Items.BARREL);
+        }
+        return new ItemStack("ender".equals(chest.kind) ? Items.ENDER_CHEST : Items.CHEST);
+    }
+
     private static void render(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!active(client) || System.currentTimeMillis() < settledAt) {
@@ -379,49 +410,62 @@ public final class ChestTracker {
         if (world.endsWith(UNKNOWN)) {
             return;
         }
-        List<ChestConfig.Chest> list = nearest(client, worldKey(client));
-        // Away from the city the list would only be in the way.
-        if (!nearCity(client) && !config.debug) {
+        List<ChestConfig.Chest> list = nearest(client, world);
+        // Remembered chests stay listed anywhere on this anarchy.
+        if (list.isEmpty() && !nearCity(client) && !config.debug) {
             return;
         }
-        int x = context.getScaledWindowWidth() * config.wardenHudX / 100;
-        int y = context.getScaledWindowHeight() * config.wardenHudY / 100;
+        TextRenderer font = client.textRenderer;
+        int rows = Math.min(config.wardenRows, list.size());
+        int height = 27 + Math.max(1, rows) * ROW;
+        int x = Math.max(2, Math.min(context.getScaledWindowWidth() - PANEL - 2,
+                context.getScaledWindowWidth() * config.wardenHudX / 100));
+        int y = Math.max(2, context.getScaledWindowHeight() * config.wardenHudY / 100);
+
         double warden = Double.MAX_VALUE;
         for (Entity entity : WARDENS) {
             warden = Math.min(warden, client.player.distanceTo(entity));
         }
+
+        context.fill(x, y, x + PANEL, y + height, 0xB0101418);
+        context.fill(x, y, x + PANEL, y + 25, 0xE00B2A30);
+        context.fill(x, y + 25, x + PANEL, y + 26, 0xFF29DFEB);
+        context.drawStrokedRectangle(x, y, PANEL, height, 0x8029DFEB);
         String number = anarchy(client);
-        String header = (number == null ? "" : "Ан-" + number + "  ") + "Сундуки: " + list.size() + "  Варден: "
-                + (warden == Double.MAX_VALUE ? "не виден" : Math.round(warden) + "м");
-        context.drawTextWithShadow(client.textRenderer, Text.literal(header), x, y, 0xFF33CCCC);
+        context.drawTextWithShadow(font, Text.literal("СУНДУКИ " + list.size()), x + 6, y + 4, 0xFF29DFEB);
+        if (number != null) {
+            String tag = "Ан-" + number;
+            context.drawTextWithShadow(font, Text.literal(tag), x + PANEL - 6 - font.getWidth(tag), y + 4, 0xFF9AA8AE);
+        }
+        String state = warden == Double.MAX_VALUE ? "Варден не виден" : "Варден " + Math.round(warden) + "м";
+        context.drawTextWithShadow(font, Text.literal(state), x + 6, y + 15,
+                warden == Double.MAX_VALUE ? 0xFF6F7D83 : 0xFFFF6060);
+
         if (config.debug) {
-            context.drawTextWithShadow(client.textRenderer, Text.literal(
+            context.drawTextWithShadow(font, Text.literal(
                     "надписей " + labels + ", таймеров " + timers + ", без сундука " + noChest),
                     x, y - 10, 0xFFFF88FF);
         }
         if (list.isEmpty()) {
-            context.drawTextWithShadow(client.textRenderer, Text.literal("Подойдите к таймеру сундука"),
-                    x, y + 10, 0xFFAAAAAA);
+            context.drawTextWithShadow(font, Text.literal("Подойдите к таймеру"), x + 6, y + 32, 0xFF9AA8AE);
         }
-        for (int i = 0; i < Math.min(config.wardenRows, list.size()); i++) {
+        for (int i = 0; i < rows; i++) {
             ChestConfig.Chest chest = list.get(i);
+            int top = y + 27 + i * ROW;
             String time = status(chest);
-            int color = i == 0 ? 0xFFFFFF55 : 0xFFFFFFFF;
-            if (lootable(chest)) {
-                color = 0xFF55FF55;
-            } else if (time.equals("закрылся")) {
-                color = 0xFFAAAAAA;
-            }
-            String line = arrow(client, chest) + " " + time + "  " + Math.round(distance(client, chest)) + "м"
-                    + (chest.trial ? " (ключ)" : "");
             double danger = wardenDistance(chest);
-            if (danger != Double.MAX_VALUE) {
-                line += "  В:" + Math.round(danger) + "м";
-            }
-            if (danger <= DANGER) {
-                color = 0xFFFF3333;
-            }
-            context.drawTextWithShadow(client.textRenderer, Text.literal(line), x, y + 10 * (i + 1), color);
+            int accent = danger <= DANGER ? 0xFFFF3333
+                    : highlighted(chest) ? 0xFF33FF66
+                    : chest.open && !time.equals("закрылся") ? 0xFF29DFEB
+                    : time.equals("закрылся") ? 0xFF5A6468 : 0xFFFFD24A;
+            context.fill(x + 3, top, x + PANEL - 3, top + ROW - 2,
+                    danger <= DANGER ? 0x60801010 : highlighted(chest) ? 0x50107030 : 0x30FFFFFF);
+            context.fill(x + 3, top, x + 5, top + ROW - 2, accent);
+            context.drawItem(icon(chest), x + 8, top);
+            context.drawTextWithShadow(font, Text.literal(time), x + 28, top + 5, accent);
+            String where = Math.round(distance(client, chest)) + "м " + arrow(client, chest);
+            context.drawTextWithShadow(font, Text.literal(where), x + PANEL - 7 - font.getWidth(where), top + 5,
+                    0xFFE8EEF0);
         }
     }
 }
