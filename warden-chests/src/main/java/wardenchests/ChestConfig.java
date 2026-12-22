@@ -30,6 +30,7 @@ public final class ChestConfig {
         public int z;
         public long readyAt; // opening time, or closing time when open
         public boolean open;
+        public boolean trial; // "Сундук испытаний", needs a key
     }
 
     public static ChestConfig get() {
