@@ -1,7 +1,5 @@
-package armorindication.screen;
+package wardenchests;
 
-import armorindication.config.ModConfig;
-import armorindication.warden.ChestTracker;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import net.minecraft.client.gui.DrawContext;
@@ -10,17 +8,14 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 
-public final class WardenScreen extends Screen {
-    private final Screen parent;
-
-    public WardenScreen(Screen parent) {
+public final class ChestScreen extends Screen {
+    public ChestScreen() {
         super(Text.literal("Сундуки Вардена"));
-        this.parent = parent;
     }
 
     @Override
     protected void init() {
-        ModConfig c = ModConfig.get();
+        ChestConfig c = ChestConfig.get();
         int left = width / 2 - 128;
         toggle(left, 24, "Таймеры", () -> c.warden, () -> c.warden = !c.warden);
         toggle(left + 130, 24, "Частицы", () -> c.wardenParticles, () -> c.wardenParticles = !c.wardenParticles);
@@ -44,7 +39,7 @@ public final class WardenScreen extends Screen {
         number(left + 160, 146, c.wardenHudY, v -> c.wardenHudY = Math.min(90, v));
 
         button(left, 174, 126, "Забыть сундуки", () -> c.chests.clear());
-        button(left + 130, 174, 126, "Назад", this::close);
+        button(left + 130, 174, 126, "Готово", this::close);
     }
 
     private void button(int x, int y, int w, String label, Runnable action) {
@@ -88,7 +83,7 @@ public final class WardenScreen extends Screen {
 
     @Override
     public void close() {
-        ModConfig.save();
-        client.setScreen(parent);
+        ChestConfig.save();
+        super.close();
     }
 }

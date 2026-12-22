@@ -1,4 +1,4 @@
-package armorindication.mixin.client;
+package wardenchests.mixin;
 
 import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.text.Text;
@@ -8,5 +8,5 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(DisplayEntity.TextDisplayEntity.class)
 public interface TextDisplayAccessor {
     @Invoker("getText")
-    Text armorIndication$getText();
+    Text wardenChests$getText();
 }

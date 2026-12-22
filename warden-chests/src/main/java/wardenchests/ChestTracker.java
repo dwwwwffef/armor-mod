@@ -1,11 +1,10 @@
-package armorindication.warden;
+package wardenchests;
 
-import armorindication.ArmorIndicationClient;
-import armorindication.config.ModConfig;
-import armorindication.mixin.client.TextDisplayAccessor;
+import wardenchests.mixin.TextDisplayAccessor;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -13,6 +12,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.block.AbstractChestBlock;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.Block;
+import net.minecraft.block.VaultBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.Entity;
@@ -26,8 +26,6 @@ import net.minecraft.util.math.BlockPos;
 /** Remembers chests that have a countdown hologram above them and shows their timers. */
 public final class ChestTracker {
     private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})(?!\\d)");
-    /** Ready chests are forgotten after this long. */
-    private static final long FORGET_AFTER = 30 * 60_000L;
     private static int ticks;
     private static boolean changed;
 
@@ -36,7 +34,7 @@ public final class ChestTracker {
 
     public static void register() {
         ClientTickEvents.END_CLIENT_TICK.register(ChestTracker::tick);
-        HudElementRegistry.addLast(Identifier.of(ArmorIndicationClient.MOD_ID, "warden_chests"),
+        HudElementRegistry.addLast(Identifier.of(WardenChestsClient.MOD_ID, "warden_chests"),
                 (context, tickCounter) -> render(context));
     }
 
@@ -47,8 +45,8 @@ public final class ChestTracker {
     }
 
     private static boolean active(MinecraftClient client) {
-        ModConfig config = ModConfig.get();
-        return config.enabled && config.warden && client.world != null && client.player != null;
+        ChestConfig config = ChestConfig.get();
+        return config.warden && client.world != null && client.player != null;
     }
 
     private static void tick(MinecraftClient client) {
@@ -56,26 +54,36 @@ public final class ChestTracker {
             return;
         }
         ticks++;
-        ModConfig config = ModConfig.get();
+        ChestConfig config = ChestConfig.get();
         String world = worldKey(client);
         if (ticks % 10 == 0) {
             for (Entity entity : client.world.getEntities()) {
                 scan(client, world, entity);
             }
-            changed |= config.chests.removeIf(c -> System.currentTimeMillis() - c.readyAt > FORGET_AFTER);
+            // A remembered chest that is no longer there (checked only from close by) is dropped.
+            changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) < 8
+                    && !isChest(client, new BlockPos(c.x, c.y, c.z)));
         }
         if (changed && ticks % 100 == 0) {
-            ModConfig.save();
+            ChestConfig.save();
             changed = false;
         }
         if (config.wardenParticles && ticks % 5 == 0) {
-            List<ModConfig.Chest> near = nearest(client, world);
-            for (ModConfig.Chest chest : near.subList(0, Math.min(3, near.size()))) {
-                boolean ready = chest.readyAt <= System.currentTimeMillis();
-                client.world.addParticleClient(ready ? ParticleTypes.HAPPY_VILLAGER : ParticleTypes.END_ROD,
-                        chest.x + 0.5, chest.y + 1.2, chest.z + 0.5, 0.0, 0.03, 0.0);
+            for (ChestConfig.Chest chest : nearest(client, world)) {
+                if (lootable(chest) && distance(client, chest) < 48) {
+                    for (int i = 0; i < 3; i++) {
+                        client.world.addParticleClient(ParticleTypes.HAPPY_VILLAGER,
+                                chest.x + 0.5, chest.y + 1.2 + i * 0.5, chest.z + 0.5, 0.0, 0.03, 0.0);
+                    }
+                }
             }
         }
+    }
+
+    /** Open right now, or the countdown to opening has run out. */
+    private static boolean lootable(ChestConfig.Chest chest) {
+        boolean over = chest.readyAt <= System.currentTimeMillis();
+        return chest.open ? !over : over;
     }
 
     private static void scan(MinecraftClient client, String world, Entity entity) {
@@ -83,12 +91,15 @@ public final class ChestTracker {
         if (entity instanceof ArmorStandEntity) {
             text = entity.getCustomName();
         } else if (entity instanceof DisplayEntity.TextDisplayEntity display) {
-            text = ((TextDisplayAccessor) display).armorIndication$getText();
+            text = ((TextDisplayAccessor) display).wardenChests$getText();
         }
         if (text == null) {
             return;
         }
-        Matcher m = CLOCK.matcher(text.getString().replaceAll("§.", ""));
+        String line = text.getString().replaceAll("§.", "");
+        // "Сундук открыт / Закроется через: 12:45" counts down to closing, a bare timer to opening.
+        boolean open = line.toLowerCase(Locale.ROOT).contains("закро");
+        Matcher m = CLOCK.matcher(line);
         if (!m.find()) {
             return;
         }
@@ -99,38 +110,44 @@ public final class ChestTracker {
         long seconds = (m.group(1) == null ? 0 : Long.parseLong(m.group(1)) * 3600)
                 + Long.parseLong(m.group(2)) * 60 + Long.parseLong(m.group(3));
         long readyAt = System.currentTimeMillis() + seconds * 1000;
-        for (ModConfig.Chest chest : ModConfig.get().chests) {
+        for (ChestConfig.Chest chest : ChestConfig.get().chests) {
             if (chest.world.equals(world) && chest.x == pos.getX() && chest.y == pos.getY() && chest.z == pos.getZ()) {
-                if (Math.abs(chest.readyAt - readyAt) > 1500) {
+                if (chest.open != open || Math.abs(chest.readyAt - readyAt) > 1500) {
+                    chest.open = open;
                     chest.readyAt = readyAt;
                     changed = true;
                 }
                 return;
             }
         }
-        ModConfig.Chest chest = new ModConfig.Chest();
+        ChestConfig.Chest chest = new ChestConfig.Chest();
         chest.world = world;
         chest.x = pos.getX();
         chest.y = pos.getY();
         chest.z = pos.getZ();
         chest.readyAt = readyAt;
-        ModConfig.get().chests.add(chest);
+        chest.open = open;
+        ChestConfig.get().chests.add(chest);
         changed = true;
     }
 
     private static BlockPos chestBelow(MinecraftClient client, BlockPos from) {
         for (int down = 0; down <= 4; down++) {
             BlockPos pos = from.down(down);
-            Block block = client.world.getBlockState(pos).getBlock();
-            if (block instanceof AbstractChestBlock<?> || block instanceof BarrelBlock) {
+            if (isChest(client, pos)) {
                 return pos;
             }
         }
         return null;
     }
 
+    private static boolean isChest(MinecraftClient client, BlockPos pos) {
+        Block block = client.world.getBlockState(pos).getBlock();
+        return block instanceof AbstractChestBlock<?> || block instanceof BarrelBlock || block instanceof VaultBlock;
+    }
+
     private static boolean inZone(String world, int x, int z) {
-        ModConfig config = ModConfig.get();
+        ChestConfig config = ChestConfig.get();
         if (config.wardenZone == null || config.wardenZone.isEmpty()) {
             return true;
         }
@@ -139,9 +156,9 @@ public final class ChestTracker {
         return config.wardenZone.equals(world) && dx * dx + dz * dz <= (long) config.wardenRadius * config.wardenRadius;
     }
 
-    private static List<ModConfig.Chest> nearest(MinecraftClient client, String world) {
-        List<ModConfig.Chest> list = new ArrayList<>();
-        for (ModConfig.Chest chest : ModConfig.get().chests) {
+    private static List<ChestConfig.Chest> nearest(MinecraftClient client, String world) {
+        List<ChestConfig.Chest> list = new ArrayList<>();
+        for (ChestConfig.Chest chest : ChestConfig.get().chests) {
             if (chest.world.equals(world) && inZone(world, chest.x, chest.z)) {
                 list.add(chest);
             }
@@ -150,7 +167,7 @@ public final class ChestTracker {
         return list;
     }
 
-    private static double distance(MinecraftClient client, ModConfig.Chest chest) {
+    private static double distance(MinecraftClient client, ChestConfig.Chest chest) {
         double dx = chest.x + 0.5 - client.player.getX();
         double dy = chest.y + 0.5 - client.player.getY();
         double dz = chest.z + 0.5 - client.player.getZ();
@@ -158,7 +175,7 @@ public final class ChestTracker {
     }
 
     /** Which way to turn to face the chest. */
-    private static String arrow(MinecraftClient client, ModConfig.Chest chest) {
+    private static String arrow(MinecraftClient client, ChestConfig.Chest chest) {
         double dx = chest.x + 0.5 - client.player.getX();
         double dz = chest.z + 0.5 - client.player.getZ();
         double angle = Math.toDegrees(Math.atan2(-dx, dz)) - client.player.getYaw();
@@ -171,8 +188,8 @@ public final class ChestTracker {
         if (!active(client)) {
             return;
         }
-        ModConfig config = ModConfig.get();
-        List<ModConfig.Chest> list = nearest(client, worldKey(client));
+        ChestConfig config = ChestConfig.get();
+        List<ChestConfig.Chest> list = nearest(client, worldKey(client));
         // Away from the city the list would only be in the way.
         if (list.isEmpty() || distance(client, list.get(0)) > config.wardenRadius * 2.0) {
             return;
@@ -181,11 +198,20 @@ public final class ChestTracker {
         int y = context.getScaledWindowHeight() * config.wardenHudY / 100;
         context.drawTextWithShadow(client.textRenderer, Text.literal("Сундуки: " + list.size()), x, y, 0xFF33CCCC);
         for (int i = 0; i < Math.min(config.wardenRows, list.size()); i++) {
-            ModConfig.Chest chest = list.get(i);
+            ChestConfig.Chest chest = list.get(i);
             long left = Math.max(0, (chest.readyAt - System.currentTimeMillis() + 999) / 1000);
-            String time = left == 0 ? "ГОТОВ" : String.format("%d:%02d", left / 60, left % 60);
+            String clock = String.format("%d:%02d", left / 60, left % 60);
+            String time;
+            int color = i == 0 ? 0xFFFFFF55 : 0xFFFFFFFF;
+            if (chest.open) {
+                // After closing the next opening time is unknown until the chest is seen again.
+                time = left > 0 ? "ОТКРЫТ " + clock : "закрылся";
+                color = left > 0 ? 0xFF55FF55 : 0xFFAAAAAA;
+            } else {
+                time = left > 0 ? clock : "ГОТОВ";
+                color = left > 0 ? color : 0xFF55FF55;
+            }
             String line = arrow(client, chest) + " " + time + "  " + Math.round(distance(client, chest)) + "м";
-            int color = left == 0 ? 0xFF55FF55 : i == 0 ? 0xFFFFFF55 : 0xFFFFFFFF;
             context.drawTextWithShadow(client.textRenderer, Text.literal(line), x, y + 10 * (i + 1), color);
         }
     }

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "warden_chests",
+  "version": "1.0.0",
+  "name": "Warden Chests",
+  "description": "Remembers chests with timers in the Warden city. Press J for settings.",
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": { "client": ["wardenchests.WardenChestsClient"] },
+  "mixins": ["warden_chests.mixins.json"],
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "~1.21.11", "java": ">=21", "fabric-api": "*" }
+}

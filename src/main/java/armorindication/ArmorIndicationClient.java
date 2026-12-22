@@ -2,7 +2,6 @@ package armorindication;
 
 import armorindication.config.ModConfig;
 import armorindication.screen.ConfigScreen;
-import armorindication.warden.ChestTracker;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -20,7 +19,6 @@ public final class ArmorIndicationClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ModConfig.load();
-        ChestTracker.register();
         KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
         KeyBinding menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.armor_indication.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_U, category));

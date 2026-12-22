@@ -1,0 +1,63 @@
+package wardenchests;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.fabricmc.loader.api.FabricLoader;
+
+public final class ChestConfig {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static ChestConfig instance = new ChestConfig();
+
+    public boolean warden = true;
+    public boolean wardenParticles = true;
+    public int wardenRadius = 150;
+    public int wardenRows = 6;
+    public int wardenHudX = 22; // percent of the screen
+    public int wardenHudY = 30;
+    public String wardenZone = ""; // world of the zone centre, empty = no zone
+    public int wardenZoneX;
+    public int wardenZoneZ;
+    public java.util.List<Chest> chests = new java.util.ArrayList<>();
+
+    public static final class Chest {
+        public String world;
+        public int x;
+        public int y;
+        public int z;
+        public long readyAt; // opening time, or closing time when open
+        public boolean open;
+    }
+
+    public static ChestConfig get() {
+        return instance;
+    }
+
+    private static Path file() {
+        return FabricLoader.getInstance().getConfigDir().resolve("warden_chests.json");
+    }
+
+    public static void load() {
+        try {
+            if (Files.exists(file())) {
+                ChestConfig loaded = GSON.fromJson(Files.readString(file(), StandardCharsets.UTF_8), ChestConfig.class);
+                if (loaded != null) {
+                    instance = loaded;
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            System.err.println("[warden_chests] Cannot read config: " + e);
+        }
+    }
+
+    public static void save() {
+        try {
+            Files.writeString(file(), GSON.toJson(instance), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            System.err.println("[warden_chests] Cannot save config: " + e);
+        }
+    }
+}

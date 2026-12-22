@@ -64,26 +64,6 @@ public final class ModConfig {
     public record Deal(String key, String name, long average, int discount, long suggested, int lots) {
     }
 
-    // Warden city chests.
-    public boolean warden = true;
-    public boolean wardenParticles = true;
-    public int wardenRadius = 150;
-    public int wardenRows = 6;
-    public int wardenHudX = 22; // percent of the screen
-    public int wardenHudY = 30;
-    public String wardenZone = ""; // world of the zone centre, empty = no zone
-    public int wardenZoneX;
-    public int wardenZoneZ;
-    public java.util.List<Chest> chests = new java.util.ArrayList<>();
-
-    public static final class Chest {
-        public String world;
-        public int x;
-        public int y;
-        public int z;
-        public long readyAt;
-    }
-
     public static ModConfig get() {
         return instance;
     }

@@ -13,8 +13,14 @@ jobs:
         with:
           gradle-version: 9.2.1
       - name: Build
-        run: gradle build --no-daemon
+        run: |
+          gradle build --no-daemon
+          gradle -p warden-chests build --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: mod-jar
           path: build/libs/*.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sunduki-jar
+          path: warden-chests/build/libs/*.jar
