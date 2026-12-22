@@ -16,13 +16,18 @@ public final class ChestConfig {
     public boolean wardenParticles = true;
     public java.util.Set<String> anarchyServers = new java.util.HashSet<>();
     public boolean markers = true; // boxes visible through blocks
-    public int wardenRadius = 150;
     public int wardenRows = 6;
     public int wardenHudX = 22; // percent of the screen
     public int wardenHudY = 30;
-    public String wardenZone = ""; // world of the zone centre, empty = no zone
-    public int wardenZoneX;
-    public int wardenZoneZ;
+    // Warden city, both ends of each range in any order.
+    public boolean zone = true;
+    public int x1 = -2100;
+    public int x2 = -1900;
+    public int y1 = -60;
+    public int y2 = 0;
+    public int z1 = -2100;
+    public int z2 = -1900;
+    public boolean debug = false;
     public java.util.List<Chest> chests = new java.util.ArrayList<>();
 
     public static final class Chest {

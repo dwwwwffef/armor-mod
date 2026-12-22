@@ -17,30 +17,26 @@ public final class ChestScreen extends Screen {
     protected void init() {
         ChestConfig c = ChestConfig.get();
         int left = width / 2 - 128;
-        toggle(left, 24, "Список", () -> c.warden, () -> c.warden = !c.warden);
+        toggle(left, 24, "Мод", () -> c.warden, () -> c.warden = !c.warden);
         toggle(left + 86, 24, "Рамки", () -> c.markers, () -> c.markers = !c.markers);
         toggle(left + 172, 24, "Частицы", () -> c.wardenParticles, () -> c.wardenParticles = !c.wardenParticles);
 
-        button(left, 48, 126, c.wardenZone.isEmpty() ? "Зона: центр здесь" : "Перенести центр", () -> {
-            if (client.world != null && client.player != null) {
-                c.wardenZone = ChestTracker.worldKey(client);
-                c.wardenZoneX = client.player.getBlockX();
-                c.wardenZoneZ = client.player.getBlockZ();
-                clearAndInit();
-            }
-        });
-        button(left + 130, 48, 126, "Убрать зону", () -> {
-            c.wardenZone = "";
-            clearAndInit();
-        });
+        number(left + 70, 50, c.x1, v -> c.x1 = v);
+        number(left + 172, 50, c.x2, v -> c.x2 = v);
+        number(left + 70, 73, c.y1, v -> c.y1 = v);
+        number(left + 172, 73, c.y2, v -> c.y2 = v);
+        number(left + 70, 96, c.z1, v -> c.z1 = v);
+        number(left + 172, 96, c.z2, v -> c.z2 = v);
 
-        number(left + 160, 74, c.wardenRadius, v -> c.wardenRadius = v);
-        number(left + 160, 98, c.wardenRows, v -> c.wardenRows = Math.min(20, v));
-        number(left + 160, 122, c.wardenHudX, v -> c.wardenHudX = Math.min(90, v));
-        number(left + 160, 146, c.wardenHudY, v -> c.wardenHudY = Math.min(90, v));
+        toggle(left, 121, "Зона", () -> c.zone, () -> c.zone = !c.zone);
+        toggle(left + 86, 121, "Диагн.", () -> c.debug, () -> c.debug = !c.debug);
+        button(left + 172, 121, 84, "Забыть всё", () -> c.chests.clear());
 
-        button(left, 174, 126, "Забыть сундуки", () -> c.chests.clear());
-        button(left + 130, 174, 126, "Готово", this::close);
+        number(left + 70, 147, c.wardenHudX, v -> c.wardenHudX = Math.max(0, Math.min(90, v)));
+        number(left + 172, 147, c.wardenHudY, v -> c.wardenHudY = Math.max(0, Math.min(90, v)));
+        number(left + 70, 170, c.wardenRows, v -> c.wardenRows = Math.max(1, Math.min(20, v)));
+
+        button(left + 130, 196, 126, "Готово", this::close);
     }
 
     private void button(int x, int y, int w, String label, Runnable action) {
@@ -60,11 +56,11 @@ public final class ChestScreen extends Screen {
     }
 
     private void number(int x, int y, int current, IntConsumer setter) {
-        TextFieldWidget field = new TextFieldWidget(textRenderer, x, y, 96, 20, Text.literal("Число"));
-        field.setMaxLength(4);
+        TextFieldWidget field = new TextFieldWidget(textRenderer, x, y, 84, 20, Text.literal("Число"));
+        field.setMaxLength(9);
         field.setText(Integer.toString(current));
         field.setChangedListener(text -> {
-            if (text.trim().matches("\\d+")) {
+            if (text.trim().matches("-?\\d+")) {
                 setter.accept(Integer.parseInt(text.trim()));
             }
         });
@@ -76,10 +72,19 @@ public final class ChestScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
         int left = width / 2 - 128;
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 9, 0xFFFFFFFF);
-        String[] labels = {"Радиус зоны, блоков", "Строк в списке", "Список по ширине, %", "Список по высоте, %"};
-        for (int i = 0; i < labels.length; i++) {
-            context.drawTextWithShadow(textRenderer, Text.literal(labels[i]), left, 80 + i * 24, 0xFFFFFFFF);
-        }
+        note(context, "X от", left, 56);
+        note(context, "до", left + 158, 56);
+        note(context, "Высота Y от", left, 79);
+        note(context, "до", left + 158, 79);
+        note(context, "Z от", left, 102);
+        note(context, "до", left + 158, 102);
+        note(context, "Список X %", left, 153);
+        note(context, "Y %", left + 156, 153);
+        note(context, "Строк", left, 176);
+    }
+
+    private void note(DrawContext context, String text, int x, int y) {
+        context.drawTextWithShadow(textRenderer, Text.literal(text), x, y, 0xFFFFFFFF);
     }
 
     @Override

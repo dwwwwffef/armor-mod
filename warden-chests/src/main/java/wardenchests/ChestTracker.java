@@ -40,6 +40,9 @@ public final class ChestTracker {
     private static final List<Entity> WARDENS = new ArrayList<>();
     private static int ticks;
     private static boolean changed;
+    private static int labels;
+    private static int timers;
+    private static int noChest;
     private static Object lastWorld;
     private static long settledAt;
 
@@ -170,6 +173,9 @@ public final class ChestTracker {
 
     private static void scan(MinecraftClient client, String world) {
         Map<BlockPos, Seen> chests = new HashMap<>();
+        labels = 0;
+        timers = 0;
+        noChest = 0;
         for (Entity entity : client.world.getEntities()) {
             Text text = null;
             if (entity instanceof ArmorStandEntity) {
@@ -180,6 +186,7 @@ public final class ChestTracker {
             if (text == null) {
                 continue;
             }
+            labels++;
             String line = text.getString().replaceAll("§.", "");
             String lower = line.toLowerCase(Locale.ROOT);
             Matcher m = CLOCK.matcher(line);
@@ -189,7 +196,11 @@ public final class ChestTracker {
                 continue;
             }
             BlockPos pos = chestBelow(client, entity.getBlockPos());
-            if (pos == null || !inZone(world, pos.getX(), pos.getZ())) {
+            timers++;
+            if (pos == null) {
+                noChest++;
+            }
+            if (pos == null || !inZone(pos.getX(), pos.getY(), pos.getZ())) {
                 continue;
             }
             Seen seen = chests.computeIfAbsent(pos, key -> new Seen());
@@ -256,25 +267,27 @@ public final class ChestTracker {
         return block instanceof AbstractChestBlock<?> || block instanceof BarrelBlock || block instanceof VaultBlock;
     }
 
-    private static String base(String key) {
-        int at = key.lastIndexOf('#');
-        return at < 0 ? key : key.substring(0, at);
+    private static boolean inZone(int x, int y, int z) {
+        ChestConfig config = ChestConfig.get();
+        return !config.zone || (between(x, config.x1, config.x2, 0)
+                && between(y, config.y1, config.y2, 0) && between(z, config.z1, config.z2, 0));
     }
 
-    private static boolean inZone(String world, int x, int z) {
+    private static boolean between(int value, int a, int b, int margin) {
+        return value >= Math.min(a, b) - margin && value <= Math.max(a, b) + margin;
+    }
+
+    /** In the city or close to it, at any height. */
+    private static boolean nearCity(MinecraftClient client) {
         ChestConfig config = ChestConfig.get();
-        if (config.wardenZone == null || config.wardenZone.isEmpty()) {
-            return true;
-        }
-        long dx = x - config.wardenZoneX;
-        long dz = z - config.wardenZoneZ;
-        return base(config.wardenZone).equals(base(world)) && dx * dx + dz * dz <= (long) config.wardenRadius * config.wardenRadius;
+        return !config.zone || (between(client.player.getBlockX(), config.x1, config.x2, 100)
+                && between(client.player.getBlockZ(), config.z1, config.z2, 100));
     }
 
     private static List<ChestConfig.Chest> nearest(MinecraftClient client, String world) {
         List<ChestConfig.Chest> list = new ArrayList<>();
         for (ChestConfig.Chest chest : ChestConfig.get().chests) {
-            if (chest.world.equals(world) && inZone(world, chest.x, chest.z)) {
+            if (chest.world.equals(world) && inZone(chest.x, chest.y, chest.z)) {
                 list.add(chest);
             }
         }
@@ -313,7 +326,7 @@ public final class ChestTracker {
             Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
             double away = distance(client, chest);
             // Behind the camera the projection would be mirrored.
-            if (away > config.wardenRadius || centre.subtract(eye).dotProduct(look) <= 0.3) {
+            if (centre.subtract(eye).dotProduct(look) <= 0.3) {
                 continue;
             }
             Vec3d point = client.gameRenderer.project(centre);
@@ -359,9 +372,7 @@ public final class ChestTracker {
         }
         List<ChestConfig.Chest> list = nearest(client, worldKey(client));
         // Away from the city the list would only be in the way.
-        if (list.isEmpty()
-                ? !inZone(worldKey(client), client.player.getBlockX(), client.player.getBlockZ())
-                : distance(client, list.get(0)) > config.wardenRadius * 2.0) {
+        if (!nearCity(client) && !config.debug) {
             return;
         }
         int x = context.getScaledWindowWidth() * config.wardenHudX / 100;
@@ -374,6 +385,11 @@ public final class ChestTracker {
         String header = (number == null ? "" : "Ан-" + number + "  ") + "Сундуки: " + list.size() + "  Варден: "
                 + (warden == Double.MAX_VALUE ? "не виден" : Math.round(warden) + "м");
         context.drawTextWithShadow(client.textRenderer, Text.literal(header), x, y, 0xFF33CCCC);
+        if (config.debug) {
+            context.drawTextWithShadow(client.textRenderer, Text.literal(
+                    "надписей " + labels + ", таймеров " + timers + ", без сундука " + noChest),
+                    x, y - 10, 0xFFFF88FF);
+        }
         if (list.isEmpty()) {
             context.drawTextWithShadow(client.textRenderer, Text.literal("Подойдите к таймеру сундука"),
                     x, y + 10, 0xFFAAAAAA);
