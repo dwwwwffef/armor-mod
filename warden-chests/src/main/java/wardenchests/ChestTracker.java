@@ -372,7 +372,8 @@ public final class ChestTracker {
             context.drawStrokedRectangle(x - half, y - half, half * 2, half * 2, color);
             context.drawStrokedRectangle(x - half - 1, y - half - 1, half * 2 + 2, half * 2 + 2, color);
             context.drawCenteredTextWithShadow(client.textRenderer,
-                    Text.literal(status(chest) + " " + Math.round(away) + "м"), x, y - half - 11, color);
+                    Text.literal(status(chest) + " " + Math.round(away) + "м"
+                            + ("ender".equals(chest.kind) ? " · сложный ключ" : chest.trial ? " · ключ" : "")), x, y - half - 11, color);
         }
     }
 
@@ -391,13 +392,16 @@ public final class ChestTracker {
     private static final int ROW = 19;
 
     private static ItemStack icon(ChestConfig.Chest chest) {
+        if ("ender".equals(chest.kind)) {
+            return new ItemStack(Items.ENDER_CHEST);
+        }
         if (chest.trial) {
             return new ItemStack(Items.TRIAL_KEY);
         }
         if ("barrel".equals(chest.kind)) {
             return new ItemStack(Items.BARREL);
         }
-        return new ItemStack("ender".equals(chest.kind) ? Items.ENDER_CHEST : Items.CHEST);
+        return new ItemStack(Items.CHEST);
     }
 
     private static void render(DrawContext context) {
