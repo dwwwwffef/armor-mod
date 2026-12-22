@@ -36,6 +36,7 @@ public final class ChestScreen extends Screen {
         number(left + 172, 147, c.wardenHudY, v -> c.wardenHudY = Math.max(0, Math.min(90, v)));
         number(left + 70, 170, c.wardenRows, v -> c.wardenRows = Math.max(1, Math.min(20, v)));
 
+        button(left, 196, 126, "§6Все испытания", () -> client.setScreen(new TrialScreen(this)));
         button(left + 130, 196, 126, "Готово", this::close);
     }
 

@@ -229,6 +229,7 @@ public final class ChestTracker {
                         + Long.parseLong(m.group(2)) * 60 + Long.parseLong(m.group(3));
                 // "Сундук открыт / Закроется через: 12:45" counts down to closing, a bare timer to opening.
                 seen.open = lower.contains("закро");
+                seen.trial |= seen.open;
             }
         }
         chests.forEach((pos, seen) -> remember(world, pos, seen));
@@ -381,7 +382,7 @@ public final class ChestTracker {
     }
 
     /** Short state of a chest, shared by the list and the markers. */
-    private static String status(ChestConfig.Chest chest) {
+    static String status(ChestConfig.Chest chest) {
         long left = Math.max(0, (chest.readyAt - System.currentTimeMillis() + 999) / 1000);
         String clock = String.format("%d:%02d", left / 60, left % 60);
         if (chest.open) {
@@ -398,7 +399,7 @@ public final class ChestTracker {
     private static final int ORANGE = 0xFFFF8C00;
 
     /** Colour of a highlighted chest: by the key it needs. */
-    private static int kindColor(ChestConfig.Chest chest) {
+    static int kindColor(ChestConfig.Chest chest) {
         if ("ender".equals(chest.kind)) {
             return PURPLE;
         }
@@ -406,7 +407,7 @@ public final class ChestTracker {
     }
     private static final int ROW = 19;
 
-    private static ItemStack icon(ChestConfig.Chest chest) {
+    static ItemStack icon(ChestConfig.Chest chest) {
         if ("ender".equals(chest.kind)) {
             return new ItemStack(Items.ENDER_CHEST);
         }
