@@ -1,0 +1,30 @@
+package armorindication;
+
+import armorindication.config.ModConfig;
+import armorindication.screen.ConfigScreen;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.util.Identifier;
+import org.lwjgl.glfw.GLFW;
+
+public final class ArmorIndicationClient implements ClientModInitializer {
+    public static final String MOD_ID = "armor_indication";
+
+    @Override
+    public void onInitializeClient() {
+        ModConfig.load();
+        KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
+        KeyBinding menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.armor_indication.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_U, category));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (menuKey.wasPressed()) {
+                if (client.currentScreen == null) {
+                    client.setScreen(new ConfigScreen());
+                }
+            }
+        });
+    }
+}
