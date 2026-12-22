@@ -134,7 +134,8 @@ public final class ChestTracker {
                     for (int i = 0; i < 3; i++) {
                         client.world.addParticleClient(
                                 danger ? new DustParticleEffect(0xFF0000, 1.5F)
-                                        : "ender".equals(chest.kind) ? new DustParticleEffect(0xC060FF, 1.5F)
+                                        : "ender".equals(chest.kind) || chest.trial
+                                        ? new DustParticleEffect(kindColor(chest) & 0xFFFFFF, 1.5F)
                                         : ParticleTypes.HAPPY_VILLAGER,
                                 chest.x + 0.5, chest.y + 1.2 + i * 0.5, chest.z + 0.5, 0.0, 0.03, 0.0);
                     }
@@ -368,7 +369,7 @@ public final class ChestTracker {
             int topY = (int) Math.round((1.0 - top.y) / 2.0 * screenHeight);
             int half = Math.max(4, Math.min(40, Math.abs(y - topY)));
             boolean danger = wardenDistance(chest) <= DANGER;
-            int color = danger ? 0xFFFF2020 : "ender".equals(chest.kind) ? PURPLE : 0xFF00FF00;
+            int color = danger ? 0xFFFF2020 : kindColor(chest);
             int fill = (color & 0x00FFFFFF) | (lootable(chest) ? 0x90000000 : 0x40000000);
             context.fill(x - half, y - half, x + half, y + half, fill);
             context.drawStrokedRectangle(x - half, y - half, half * 2, half * 2, color);
@@ -393,6 +394,16 @@ public final class ChestTracker {
     private static final int PANEL = 156;
     /** Ender chests: trial chests that need the ominous key. */
     private static final int PURPLE = 0xFFC060FF;
+    /** Trial chests that open with the ordinary trial key. */
+    private static final int ORANGE = 0xFFFF8C00;
+
+    /** Colour of a highlighted chest: by the key it needs. */
+    private static int kindColor(ChestConfig.Chest chest) {
+        if ("ender".equals(chest.kind)) {
+            return PURPLE;
+        }
+        return chest.trial ? ORANGE : 0xFF00FF00;
+    }
     private static final int ROW = 19;
 
     private static ItemStack icon(ChestConfig.Chest chest) {
@@ -462,16 +473,13 @@ public final class ChestTracker {
             int top = y + 27 + i * ROW;
             String time = status(chest);
             double danger = wardenDistance(chest);
-            boolean ominous = "ender".equals(chest.kind);
             int accent = danger <= DANGER ? 0xFFFF3333
-                    : ominous ? PURPLE
-                    : highlighted(chest) ? 0xFF33FF66
+                    : highlighted(chest) ? kindColor(chest)
                     : chest.open && !time.equals("закрылся") ? 0xFF29DFEB
                     : time.equals("закрылся") ? 0xFF5A6468 : 0xFFFFD24A;
-            context.fill(x + 3, top, x + PANEL - 3, top + ROW - 2,
-                    danger <= DANGER ? 0x60801010
-                            : ominous ? (highlighted(chest) ? 0x80601890 : 0x40601890)
-                            : highlighted(chest) ? 0x50107030 : 0x30FFFFFF);
+            int back = danger <= DANGER ? 0x60801010
+                    : highlighted(chest) ? (kindColor(chest) & 0x00FFFFFF) | 0x50000000 : 0x30FFFFFF;
+            context.fill(x + 3, top, x + PANEL - 3, top + ROW - 2, back);
             context.fill(x + 3, top, x + 5, top + ROW - 2, accent);
             context.drawItem(icon(chest), x + 8, top);
             context.drawTextWithShadow(font, Text.literal(time), x + 28, top + 5, accent);

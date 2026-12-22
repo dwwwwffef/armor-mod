@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom-remap' version '1.14-SNAPSHOT'
 }
 
-version = '1.6.2'
+version = '1.7.0'
 base { archivesName = 'warden-chests-1.21.11' }
 
 dependencies {
