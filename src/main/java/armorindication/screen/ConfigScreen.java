@@ -37,12 +37,15 @@ public final class ConfigScreen extends Screen {
         toggle(left + 130, 162, 126, "Без Шипов", () -> c.skipThorns, () -> c.skipThorns = !c.skipThorns);
         toggle(left, 183, 126, "Уведомление", () -> c.notify, () -> c.notify = !c.notify);
         toggle(left + 130, 183, 126, "Звук", () -> c.sound, () -> c.sound = !c.sound);
-        toggle(left, 212, 82, "Мод", () -> c.enabled, () -> c.enabled = !c.enabled);
-        addDrawableChild(ButtonWidget.builder(Text.literal("§dПоиск вещи"),
+        toggle(left, 212, 61, "Мод", () -> c.enabled, () -> c.enabled = !c.enabled);
+        addDrawableChild(ButtonWidget.builder(Text.literal("Оружие"),
+                button -> client.setScreen(new WeaponScreen(this)))
+                .dimensions(left + 65, 212, 61, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("§dПоиск"),
                 button -> client.setScreen(new SearchScreen(this)))
-                .dimensions(left + 86, 212, 90, 20).build());
+                .dimensions(left + 130, 212, 61, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Готово"), button -> close())
-                .dimensions(left + 180, 212, 76, 20).build());
+                .dimensions(left + 195, 212, 61, 20).build());
     }
 
     private void row(int x, int y, String label, BooleanSupplier state, Runnable flip,

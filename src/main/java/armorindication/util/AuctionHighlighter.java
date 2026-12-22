@@ -5,8 +5,11 @@ import armorindication.render.ArmorTextureVariant;
 import java.util.Locale;
 import java.util.OptionalLong;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.component.type.LoreComponent;
+import net.minecraft.enchantment.Enchantments;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.text.Text;
 
@@ -28,32 +31,79 @@ public final class AuctionHighlighter {
         if (!ModConfig.get().enabled || stack.isEmpty()) {
             return null;
         }
-        Match armor = armorMatch(stack);
-        return armor != null ? armor : searchMatch(stack);
+        Match match = armorMatch(stack);
+        if (match == null) {
+            match = weaponMatch(stack);
+        }
+        if (match == null) {
+            match = armorNameMatch(stack);
+        }
+        return match != null ? match : priceOnlyMatch(stack);
     }
 
-    /** Any item whose name contains one of the comma separated search words. */
-    private static Match searchMatch(ItemStack stack) {
+    private static Match weaponMatch(ItemStack stack) {
         ModConfig config = ModConfig.get();
-        if (!config.search || config.searchName == null || config.searchName.isBlank()) {
+        boolean isSword = stack.isIn(ItemTags.SWORDS);
+        if (isSword ? !config.sword : !(stack.isOf(Items.CROSSBOW) && config.crossbow)) {
+            return null;
+        }
+        ItemEnchantmentsComponent enchantments = stack.getEnchantments();
+        int main = NetheriteArmorEnchantmentUtil.getLevel(enchantments,
+                isSword ? Enchantments.SHARPNESS : Enchantments.QUICK_CHARGE);
+        int unbreaking = NetheriteArmorEnchantmentUtil.getLevel(enchantments, Enchantments.UNBREAKING);
+        if (main < (isSword ? config.swordSharpness : config.crossbowQuickCharge)
+                || unbreaking < (isSword ? config.swordUnbreaking : config.crossbowUnbreaking)) {
+            return null;
+        }
+        boolean mending = NetheriteArmorEnchantmentUtil.getLevel(enchantments, Enchantments.MENDING) > 0;
+        boolean wanted = mending
+                ? (isSword ? config.swordMending : config.crossbowMending)
+                : (isSword ? config.swordNoMending : config.crossbowNoMending);
+        if (!wanted) {
+            return null;
+        }
+        return priced(stack, isSword ? config.swordPrice : config.crossbowPrice,
+                mending ? 0xFF33FF55 : 0xFF33CCFF);
+    }
+
+    /** Armour whose name contains one of the comma separated search words. */
+    private static Match armorNameMatch(ItemStack stack) {
+        ModConfig config = ModConfig.get();
+        if (!config.search || config.searchName == null || config.searchName.isBlank() || !wantedArmor(stack)) {
             return null;
         }
         String name = normalize(stack.getName().getString());
-        boolean found = false;
         for (String word : normalize(config.searchName).split(",")) {
             if (!word.isBlank() && name.contains(word.trim())) {
-                found = true;
-                break;
+                return priced(stack, config.searchPrice, 0xFFAA33FF);
             }
         }
-        if (!found) {
+        return null;
+    }
+
+    /** Any item at all that is cheap enough. */
+    private static Match priceOnlyMatch(ItemStack stack) {
+        ModConfig config = ModConfig.get();
+        if (!config.anyItem || config.anyItemPrice <= 0) {
             return null;
         }
+        return priced(stack, config.anyItemPrice, 0xFFAA33FF);
+    }
+
+    private static boolean wantedArmor(ItemStack stack) {
+        ModConfig config = ModConfig.get();
+        return (config.helmet && stack.isIn(ItemTags.HEAD_ARMOR))
+                || (config.chestplate && stack.isIn(ItemTags.CHEST_ARMOR))
+                || (config.leggings && stack.isIn(ItemTags.LEG_ARMOR))
+                || (config.boots && stack.isIn(ItemTags.FOOT_ARMOR));
+    }
+
+    private static Match priced(ItemStack stack, long limit, int color) {
         OptionalLong price = lotPrice(stack);
-        if (price.isEmpty() || (config.searchPrice > 0 && price.getAsLong() > config.searchPrice)) {
+        if (price.isEmpty() || (limit > 0 && price.getAsLong() > limit)) {
             return null;
         }
-        return new Match(0xFFAA33FF, price.getAsLong());
+        return new Match(color, price.getAsLong());
     }
 
     private static String normalize(String text) {

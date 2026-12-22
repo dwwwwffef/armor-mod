@@ -41,7 +41,7 @@ public final class NetheriteArmorEnchantmentUtil {
         return SUPPORTED_ITEMS.contains(stack.getItem()) ? enchantmentVariant(stack) : ArmorTextureVariant.NONE;
     }
 
-    private static int getLevel(ItemEnchantmentsComponent component, RegistryKey<Enchantment> key) {
+    static int getLevel(ItemEnchantmentsComponent component, RegistryKey<Enchantment> key) {
         for (var entry : component.getEnchantmentEntries()) {
             RegistryEntry<Enchantment> enchantment = entry.getKey();
             if (enchantment.matchesKey(key)) {

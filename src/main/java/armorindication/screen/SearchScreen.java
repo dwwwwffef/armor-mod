@@ -2,13 +2,15 @@ package armorindication.screen;
 
 import armorindication.config.ModConfig;
 import armorindication.util.PriceParser;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 
-/** Settings of the purple highlight: any item by name, up to a price. */
+/** Purple highlight: any item by price, and armour by name. */
 public final class SearchScreen extends Screen {
     private final Screen parent;
 
@@ -22,47 +24,52 @@ public final class SearchScreen extends Screen {
         ModConfig config = ModConfig.get();
         int left = width / 2 - 110;
 
-        TextFieldWidget name = new TextFieldWidget(textRenderer, left, 46, 220, 20, Text.literal("Название"));
+        toggle(left, 36, "Любой предмет по цене", () -> config.anyItem, () -> config.anyItem = !config.anyItem);
+        price(left, 58, config.anyItemPrice, value -> config.anyItemPrice = value, "цена (пусто = выкл)");
+
+        toggle(left, 100, "Броня по названию", () -> config.search, () -> config.search = !config.search);
+        TextFieldWidget name = new TextFieldWidget(textRenderer, left, 122, 220, 20, Text.literal("Название"));
         name.setMaxLength(128);
         name.setText(config.searchName);
-        name.setPlaceholder(Text.literal("например: тотем"));
+        name.setPlaceholder(Text.literal("название брони"));
         name.setChangedListener(text -> config.searchName = text);
         addDrawableChild(name);
-
-        TextFieldWidget price = new TextFieldWidget(textRenderer, left, 88, 220, 20, Text.literal("Макс. цена"));
-        price.setMaxLength(16);
-        price.setText(config.searchPrice > 0 ? Long.toString(config.searchPrice) : "");
-        price.setPlaceholder(Text.literal("любая"));
-        price.setChangedListener(text -> {
-            if (text.isBlank()) {
-                config.searchPrice = 0L;
-            } else {
-                PriceParser.parse(text.trim()).ifPresent(value -> config.searchPrice = value);
-            }
-        });
-        addDrawableChild(price);
-
-        addDrawableChild(ButtonWidget.builder(searchLabel(), button -> {
-            config.search = !config.search;
-            button.setMessage(searchLabel());
-        }).dimensions(left, 118, 220, 20).build());
+        price(left, 144, config.searchPrice, value -> config.searchPrice = value, "цена (пусто = любая)");
 
         addDrawableChild(ButtonWidget.builder(Text.literal("Назад"), button -> close())
-                .dimensions(left, 144, 220, 20).build());
+                .dimensions(left, 180, 220, 20).build());
     }
 
-    private static Text searchLabel() {
-        return Text.literal("Фиолетовая подсветка: " + (ModConfig.get().search ? "§aВКЛ" : "§cВЫКЛ"));
+    private void toggle(int x, int y, String label, BooleanSupplier state, Runnable flip) {
+        addDrawableChild(ButtonWidget.builder(label(label, state), button -> {
+            flip.run();
+            button.setMessage(label(label, state));
+        }).dimensions(x, y, 220, 20).build());
+    }
+
+    private static Text label(String label, BooleanSupplier state) {
+        return Text.literal(label + ": " + (state.getAsBoolean() ? "§aВКЛ" : "§cВЫКЛ"));
+    }
+
+    private void price(int x, int y, long current, LongConsumer setter, String placeholder) {
+        TextFieldWidget field = new TextFieldWidget(textRenderer, x, y, 220, 20, Text.literal("Макс. цена"));
+        field.setMaxLength(16);
+        field.setText(current > 0 ? Long.toString(current) : "");
+        field.setPlaceholder(Text.literal(placeholder));
+        field.setChangedListener(text -> {
+            if (text.isBlank()) {
+                setter.accept(0L);
+            } else {
+                PriceParser.parse(text.trim()).ifPresent(setter::accept);
+            }
+        });
+        addDrawableChild(field);
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
-        int left = width / 2 - 110;
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 14, 0xFFFFFFFF);
-        context.drawTextWithShadow(textRenderer, Text.literal("Название (можно несколько через запятую)"),
-                left, 34, 0xFFAAAAAA);
-        context.drawTextWithShadow(textRenderer, Text.literal("Макс. цена"), left, 76, 0xFFAAAAAA);
     }
 
     @Override

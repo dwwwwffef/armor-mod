@@ -37,6 +37,23 @@ public final class ModConfig {
     public String searchName = "";
     public long searchPrice = 0L; // 0 = any price
 
+    // Purple highlight for every item, by price only.
+    public boolean anyItem = true;
+    public long anyItemPrice = 0L; // 0 = off
+    // Weapons. Levels are minimums, a price of 0 means any price.
+    public boolean sword = true;
+    public boolean swordMending = true;
+    public boolean swordNoMending = true;
+    public long swordPrice = 0L;
+    public int swordSharpness = 5;
+    public int swordUnbreaking = 3;
+    public boolean crossbow = true;
+    public boolean crossbowMending = true;
+    public boolean crossbowNoMending = true;
+    public long crossbowPrice = 0L;
+    public int crossbowQuickCharge = 3;
+    public int crossbowUnbreaking = 3;
+
     public static ModConfig get() {
         return instance;
     }
