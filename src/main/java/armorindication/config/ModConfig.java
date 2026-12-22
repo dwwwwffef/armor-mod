@@ -19,6 +19,18 @@ public final class ModConfig {
     public boolean highlightNoMending = true;
     public long maxPriceNoMending = 0L; // 0 = any price
 
+    public boolean notify = true;
+    public boolean sound = true;
+    // Per armour piece. A price of 0 means "use the general price".
+    public boolean helmet = true;
+    public boolean chestplate = true;
+    public boolean leggings = true;
+    public boolean boots = true;
+    public long helmetPrice = 0L;
+    public long chestplatePrice = 0L;
+    public long leggingsPrice = 0L;
+    public long bootsPrice = 0L;
+
     public static ModConfig get() {
         return instance;
     }

@@ -17,38 +17,52 @@ public final class ConfigScreen extends Screen {
 
     @Override
     protected void init() {
-        ModConfig config = ModConfig.get();
-        int left = width / 2 - 155;
-        toggle(left, 40, "Защ. V + Проч. V + Починка",
-                () -> config.highlightMending, () -> config.highlightMending = !config.highlightMending);
-        price(left + 230, 40, config.maxPriceMending, value -> config.maxPriceMending = value);
-        toggle(left, 66, "Защ. V + Проч. V без Почин.",
-                () -> config.highlightNoMending, () -> config.highlightNoMending = !config.highlightNoMending);
-        price(left + 230, 66, config.maxPriceNoMending, value -> config.maxPriceNoMending = value);
-        toggle(left, 92, "Особые иконки брони",
-                () -> config.icons, () -> config.icons = !config.icons);
-        toggle(left, 118, "Пропускать вещи с Шипами",
-                () -> config.skipThorns, () -> config.skipThorns = !config.skipThorns);
+        ModConfig c = ModConfig.get();
+        int left = width / 2 - 128;
+        row(left, 30, "Шлем", () -> c.helmet, () -> c.helmet = !c.helmet,
+                c.helmetPrice, v -> c.helmetPrice = v, "общая");
+        row(left, 51, "Нагрудник", () -> c.chestplate, () -> c.chestplate = !c.chestplate,
+                c.chestplatePrice, v -> c.chestplatePrice = v, "общая");
+        row(left, 72, "Поножи", () -> c.leggings, () -> c.leggings = !c.leggings,
+                c.leggingsPrice, v -> c.leggingsPrice = v, "общая");
+        row(left, 93, "Ботинки", () -> c.boots, () -> c.boots = !c.boots,
+                c.bootsPrice, v -> c.bootsPrice = v, "общая");
+        row(left, 117, "С Починкой (З5 П5)", () -> c.highlightMending,
+                () -> c.highlightMending = !c.highlightMending,
+                c.maxPriceMending, v -> c.maxPriceMending = v, "любая");
+        row(left, 138, "Без Починки (З5 П5)", () -> c.highlightNoMending,
+                () -> c.highlightNoMending = !c.highlightNoMending,
+                c.maxPriceNoMending, v -> c.maxPriceNoMending = v, "любая");
+        toggle(left, 162, 126, "Иконки", () -> c.icons, () -> c.icons = !c.icons);
+        toggle(left + 130, 162, 126, "Без Шипов", () -> c.skipThorns, () -> c.skipThorns = !c.skipThorns);
+        toggle(left, 183, 126, "Уведомление", () -> c.notify, () -> c.notify = !c.notify);
+        toggle(left + 130, 183, 126, "Звук", () -> c.sound, () -> c.sound = !c.sound);
         addDrawableChild(ButtonWidget.builder(Text.literal("Готово"), button -> close())
-                .dimensions(width / 2 - 100, 154, 200, 20).build());
+                .dimensions(width / 2 - 100, 212, 200, 20).build());
     }
 
-    private void toggle(int x, int y, String label, BooleanSupplier state, Runnable flip) {
+    private void row(int x, int y, String label, BooleanSupplier state, Runnable flip,
+                     long current, LongConsumer setter, String placeholder) {
+        toggle(x, y, 156, label, state, flip);
+        price(x + 160, y, current, setter, placeholder);
+    }
+
+    private void toggle(int x, int y, int w, String label, BooleanSupplier state, Runnable flip) {
         addDrawableChild(ButtonWidget.builder(label(label, state), button -> {
             flip.run();
             button.setMessage(label(label, state));
-        }).dimensions(x, y, 224, 20).build());
+        }).dimensions(x, y, w, 20).build());
     }
 
     private static Text label(String label, BooleanSupplier state) {
-        return Text.literal(label + ": " + (state.getAsBoolean() ? "ДА" : "НЕТ"));
+        return Text.literal(label + ": " + (state.getAsBoolean() ? "§aВКЛ" : "§cВЫКЛ"));
     }
 
-    private void price(int x, int y, long current, LongConsumer setter) {
-        TextFieldWidget field = new TextFieldWidget(textRenderer, x, y, 80, 20, Text.literal("Макс. цена"));
+    private void price(int x, int y, long current, LongConsumer setter, String placeholder) {
+        TextFieldWidget field = new TextFieldWidget(textRenderer, x, y, 96, 20, Text.literal("Макс. цена"));
         field.setMaxLength(16);
         field.setText(current > 0 ? Long.toString(current) : "");
-        field.setPlaceholder(Text.literal("любая"));
+        field.setPlaceholder(Text.literal(placeholder));
         field.setChangedListener(text -> {
             if (text.isBlank()) {
                 setter.accept(0L);
@@ -62,8 +76,8 @@ public final class ConfigScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 12, 0xFFFFFFFF);
-        context.drawTextWithShadow(textRenderer, Text.literal("Макс. цена"), width / 2 + 75, 28, 0xFFAAAAAA);
+        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 8, 0xFFFFFFFF);
+        context.drawTextWithShadow(textRenderer, Text.literal("Макс. цена"), width / 2 + 32, 20, 0xFFAAAAAA);
     }
 
     @Override

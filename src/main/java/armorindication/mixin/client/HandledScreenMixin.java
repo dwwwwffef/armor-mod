@@ -1,8 +1,20 @@
 package armorindication.mixin.client;
 
+import armorindication.config.ModConfig;
 import armorindication.render.NetheriteArmorTextureManager;
 import armorindication.util.AuctionHighlighter;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.screen.ScreenHandler;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
@@ -17,6 +29,53 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(HandledScreen.class)
 public abstract class HandledScreenMixin {
+    @Shadow protected int x;
+    @Shadow protected int y;
+    @Shadow protected int backgroundWidth;
+    @Shadow @Final protected ScreenHandler handler;
+
+    /** Lots already announced on this screen, so the sound plays once for each. */
+    @Unique private final Set<String> armorIndication$announced = new HashSet<>();
+
+    @Inject(method = "render", at = @At("TAIL"))
+    private void armorIndication$notice(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        ModConfig config = ModConfig.get();
+        if (!config.notify && !config.sound) {
+            return;
+        }
+        int count = 0;
+        long cheapest = Long.MAX_VALUE;
+        boolean fresh = false;
+        for (Slot slot : handler.slots) {
+            AuctionHighlighter.Match match = AuctionHighlighter.match(slot.getStack());
+            if (match == null) {
+                continue;
+            }
+            count++;
+            cheapest = Math.min(cheapest, match.price());
+            fresh |= armorIndication$announced.add(slot.id + ":" + slot.getStack().getItem() + ":" + match.price());
+        }
+        if (count == 0) {
+            return;
+        }
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (fresh && config.sound) {
+            client.getSoundManager().play(PositionedSoundInstance.ui(SoundEvents.ENTITY_PLAYER_LEVELUP, 1.0F));
+        }
+        if (!config.notify) {
+            return;
+        }
+        String text = "★ НАЙДЕНО: " + count + "  от " + String.format(Locale.US, "%,d", cheapest) + " ★";
+        int textWidth = client.textRenderer.getWidth(text);
+        int screenWidth = context.getScaledWindowWidth();
+        // Above the container; at the very top of the window when there is little room.
+        int left = Math.max(2, Math.min(screenWidth - textWidth - 2, x + (backgroundWidth - textWidth) / 2));
+        int top = Math.max(2, y - 14);
+        int background = System.currentTimeMillis() / 400 % 2 == 0 ? 0xFF008A20 : 0xFFB06A00;
+        context.fill(left - 3, top - 2, left + textWidth + 3, top + 10, background);
+        context.drawTextWithShadow(client.textRenderer, Text.literal(text), left, top, 0xFFFFFFFF);
+    }
+
     @Inject(method = "drawSlot", at = @At("HEAD"))
     private void armorIndication$highlightBack(DrawContext context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
         int color = AuctionHighlighter.color(slot.getStack());
