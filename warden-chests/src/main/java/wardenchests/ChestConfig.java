@@ -14,6 +14,7 @@ public final class ChestConfig {
 
     public boolean warden = true;
     public boolean wardenParticles = true;
+    public java.util.Set<String> anarchyServers = new java.util.HashSet<>();
     public boolean markers = true; // boxes visible through blocks
     public int wardenRadius = 150;
     public int wardenRows = 6;

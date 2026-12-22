@@ -25,6 +25,8 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import net.minecraft.scoreboard.ScoreboardObjective;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -38,6 +40,8 @@ public final class ChestTracker {
     private static final List<Entity> WARDENS = new ArrayList<>();
     private static int ticks;
     private static boolean changed;
+    private static Object lastWorld;
+    private static long settledAt;
 
     private ChestTracker() {
     }
@@ -51,10 +55,33 @@ public final class ChestTracker {
                 });
     }
 
-    /** Identifies the server and dimension, so chests of different worlds never mix. */
+    private static final Pattern ANARCHY = Pattern.compile("анархи\\p{L}*\\D{0,4}(\\d+)");
+    /** Suffix used while the anarchy number cannot be read; nothing is stored under it. */
+    private static final String UNKNOWN = "#?";
+
+    /** Identifies the server, dimension and anarchy, so chests of different worlds never mix. */
     public static String worldKey(MinecraftClient client) {
         String server = client.getCurrentServerEntry() == null ? "local" : client.getCurrentServerEntry().address;
-        return server + "|" + client.world.getRegistryKey().getValue();
+        String key = server + "|" + client.world.getRegistryKey().getValue();
+        String anarchy = anarchy(client);
+        if (anarchy != null) {
+            if (ChestConfig.get().anarchyServers.add(server)) {
+                changed = true;
+            }
+            return key + "#" + anarchy;
+        }
+        return ChestConfig.get().anarchyServers.contains(server) ? key + UNKNOWN : key;
+    }
+
+    /** The number from the sidebar title, for example "Анархия-204". */
+    private static String anarchy(MinecraftClient client) {
+        ScoreboardObjective sidebar = client.world.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+        if (sidebar == null) {
+            return null;
+        }
+        String title = sidebar.getDisplayName().getString().replaceAll("§.", "").toLowerCase(Locale.ROOT);
+        Matcher m = ANARCHY.matcher(title);
+        return m.find() ? m.group(1) : null;
     }
 
     private static boolean active(MinecraftClient client) {
@@ -67,12 +94,20 @@ public final class ChestTracker {
             return;
         }
         ticks++;
+        if (client.world != lastWorld) {
+            lastWorld = client.world;
+            settledAt = System.currentTimeMillis() + 3000;
+            WARDENS.clear();
+        }
+        if (System.currentTimeMillis() < settledAt) {
+            return;
+        }
         if (ticks % 5 == 0) {
             findWardens(client);
         }
         ChestConfig config = ChestConfig.get();
         String world = worldKey(client);
-        if (ticks % 10 == 0) {
+        if (ticks % 10 == 0 && !world.endsWith(UNKNOWN)) {
             scan(client, world);
             // A remembered chest that is no longer there (checked only from close by) is dropped.
             changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) < 8
@@ -221,6 +256,11 @@ public final class ChestTracker {
         return block instanceof AbstractChestBlock<?> || block instanceof BarrelBlock || block instanceof VaultBlock;
     }
 
+    private static String base(String key) {
+        int at = key.lastIndexOf('#');
+        return at < 0 ? key : key.substring(0, at);
+    }
+
     private static boolean inZone(String world, int x, int z) {
         ChestConfig config = ChestConfig.get();
         if (config.wardenZone == null || config.wardenZone.isEmpty()) {
@@ -228,7 +268,7 @@ public final class ChestTracker {
         }
         long dx = x - config.wardenZoneX;
         long dz = z - config.wardenZoneZ;
-        return config.wardenZone.equals(world) && dx * dx + dz * dz <= (long) config.wardenRadius * config.wardenRadius;
+        return base(config.wardenZone).equals(base(world)) && dx * dx + dz * dz <= (long) config.wardenRadius * config.wardenRadius;
     }
 
     private static List<ChestConfig.Chest> nearest(MinecraftClient client, String world) {
@@ -261,7 +301,7 @@ public final class ChestTracker {
     /** Boxes drawn on the screen over every known chest, so blocks never hide them. */
     private static void renderMarkers(DrawContext context, float tickProgress) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!active(client) || !ChestConfig.get().markers) {
+        if (!active(client) || !ChestConfig.get().markers || System.currentTimeMillis() < settledAt) {
             return;
         }
         ChestConfig config = ChestConfig.get();
@@ -309,10 +349,14 @@ public final class ChestTracker {
 
     private static void render(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!active(client)) {
+        if (!active(client) || System.currentTimeMillis() < settledAt) {
             return;
         }
         ChestConfig config = ChestConfig.get();
+        String world = worldKey(client);
+        if (world.endsWith(UNKNOWN)) {
+            return;
+        }
         List<ChestConfig.Chest> list = nearest(client, worldKey(client));
         // Away from the city the list would only be in the way.
         if (list.isEmpty()
@@ -326,7 +370,8 @@ public final class ChestTracker {
         for (Entity entity : WARDENS) {
             warden = Math.min(warden, client.player.distanceTo(entity));
         }
-        String header = "Сундуки: " + list.size() + "  Варден: "
+        String number = anarchy(client);
+        String header = (number == null ? "" : "Ан-" + number + "  ") + "Сундуки: " + list.size() + "  Варден: "
                 + (warden == Double.MAX_VALUE ? "не виден" : Math.round(warden) + "м");
         context.drawTextWithShadow(client.textRenderer, Text.literal(header), x, y, 0xFF33CCCC);
         if (list.isEmpty()) {
