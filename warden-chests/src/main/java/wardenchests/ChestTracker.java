@@ -28,6 +28,7 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 
 /** Remembers chests that have a countdown hologram above them and shows their timers. */
 public final class ChestTracker {
@@ -44,7 +45,10 @@ public final class ChestTracker {
     public static void register() {
         ClientTickEvents.END_CLIENT_TICK.register(ChestTracker::tick);
         HudElementRegistry.addLast(Identifier.of(WardenChestsClient.MOD_ID, "warden_chests"),
-                (context, tickCounter) -> render(context));
+                (context, tickCounter) -> {
+                    renderMarkers(context, tickCounter.getTickProgress(false));
+                    render(context);
+                });
     }
 
     /** Identifies the server and dimension, so chests of different worlds never mix. */
@@ -254,6 +258,55 @@ public final class ChestTracker {
         return arrows[Math.floorMod((int) Math.round(angle / 45.0), 8)];
     }
 
+    /** Boxes drawn on the screen over every known chest, so blocks never hide them. */
+    private static void renderMarkers(DrawContext context, float tickProgress) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!active(client) || !ChestConfig.get().markers) {
+            return;
+        }
+        ChestConfig config = ChestConfig.get();
+        Vec3d eye = client.player.getCameraPosVec(tickProgress);
+        Vec3d look = client.player.getRotationVec(tickProgress);
+        int screenWidth = context.getScaledWindowWidth();
+        int screenHeight = context.getScaledWindowHeight();
+        for (ChestConfig.Chest chest : nearest(client, worldKey(client))) {
+            Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
+            double away = distance(client, chest);
+            // Behind the camera the projection would be mirrored.
+            if (away > config.wardenRadius || centre.subtract(eye).dotProduct(look) <= 0.3) {
+                continue;
+            }
+            Vec3d point = client.gameRenderer.project(centre);
+            if (Math.abs(point.x) > 1.0 || Math.abs(point.y) > 1.0) {
+                continue;
+            }
+            int x = (int) Math.round((point.x + 1.0) / 2.0 * screenWidth);
+            int y = (int) Math.round((1.0 - point.y) / 2.0 * screenHeight);
+            Vec3d top = client.gameRenderer.project(centre.add(0.0, 0.5, 0.0));
+            int topY = (int) Math.round((1.0 - top.y) / 2.0 * screenHeight);
+            int half = Math.max(4, Math.min(40, Math.abs(y - topY)));
+            boolean danger = wardenDistance(chest) <= DANGER;
+            int color = danger ? 0xFFFF2020 : 0xFF00FF00;
+            int fill = (color & 0x00FFFFFF) | (lootable(chest) ? 0x90000000 : 0x40000000);
+            context.fill(x - half, y - half, x + half, y + half, fill);
+            context.drawStrokedRectangle(x - half, y - half, half * 2, half * 2, color);
+            context.drawStrokedRectangle(x - half - 1, y - half - 1, half * 2 + 2, half * 2 + 2, color);
+            context.drawCenteredTextWithShadow(client.textRenderer,
+                    Text.literal(status(chest) + " " + Math.round(away) + "м"), x, y - half - 11, color);
+        }
+    }
+
+    /** Short state of a chest, shared by the list and the markers. */
+    private static String status(ChestConfig.Chest chest) {
+        long left = Math.max(0, (chest.readyAt - System.currentTimeMillis() + 999) / 1000);
+        String clock = String.format("%d:%02d", left / 60, left % 60);
+        if (chest.open) {
+            // After closing the next opening time is unknown until the chest is seen again.
+            return left > 0 ? "ОТКРЫТ " + clock : "закрылся";
+        }
+        return left > 0 ? clock : "ГОТОВ";
+    }
+
     private static void render(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!active(client)) {
@@ -262,7 +315,9 @@ public final class ChestTracker {
         ChestConfig config = ChestConfig.get();
         List<ChestConfig.Chest> list = nearest(client, worldKey(client));
         // Away from the city the list would only be in the way.
-        if (list.isEmpty() || distance(client, list.get(0)) > config.wardenRadius * 2.0) {
+        if (list.isEmpty()
+                ? !inZone(worldKey(client), client.player.getBlockX(), client.player.getBlockZ())
+                : distance(client, list.get(0)) > config.wardenRadius * 2.0) {
             return;
         }
         int x = context.getScaledWindowWidth() * config.wardenHudX / 100;
@@ -274,19 +329,18 @@ public final class ChestTracker {
         String header = "Сундуки: " + list.size() + "  Варден: "
                 + (warden == Double.MAX_VALUE ? "не виден" : Math.round(warden) + "м");
         context.drawTextWithShadow(client.textRenderer, Text.literal(header), x, y, 0xFF33CCCC);
+        if (list.isEmpty()) {
+            context.drawTextWithShadow(client.textRenderer, Text.literal("Подойдите к таймеру сундука"),
+                    x, y + 10, 0xFFAAAAAA);
+        }
         for (int i = 0; i < Math.min(config.wardenRows, list.size()); i++) {
             ChestConfig.Chest chest = list.get(i);
-            long left = Math.max(0, (chest.readyAt - System.currentTimeMillis() + 999) / 1000);
-            String clock = String.format("%d:%02d", left / 60, left % 60);
-            String time;
+            String time = status(chest);
             int color = i == 0 ? 0xFFFFFF55 : 0xFFFFFFFF;
-            if (chest.open) {
-                // After closing the next opening time is unknown until the chest is seen again.
-                time = left > 0 ? "ОТКРЫТ " + clock : "закрылся";
-                color = left > 0 ? 0xFF55FF55 : 0xFFAAAAAA;
-            } else {
-                time = left > 0 ? clock : "ГОТОВ";
-                color = left > 0 ? color : 0xFF55FF55;
+            if (lootable(chest)) {
+                color = 0xFF55FF55;
+            } else if (time.equals("закрылся")) {
+                color = 0xFFAAAAAA;
             }
             String line = arrow(client, chest) + " " + time + "  " + Math.round(distance(client, chest)) + "м"
                     + (chest.trial ? " (ключ)" : "");

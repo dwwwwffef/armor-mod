@@ -14,6 +14,7 @@ public final class ChestConfig {
 
     public boolean warden = true;
     public boolean wardenParticles = true;
+    public boolean markers = true; // boxes visible through blocks
     public int wardenRadius = 150;
     public int wardenRows = 6;
     public int wardenHudX = 22; // percent of the screen

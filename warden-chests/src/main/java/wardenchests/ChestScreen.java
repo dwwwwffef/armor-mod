@@ -17,8 +17,9 @@ public final class ChestScreen extends Screen {
     protected void init() {
         ChestConfig c = ChestConfig.get();
         int left = width / 2 - 128;
-        toggle(left, 24, "Таймеры", () -> c.warden, () -> c.warden = !c.warden);
-        toggle(left + 130, 24, "Частицы", () -> c.wardenParticles, () -> c.wardenParticles = !c.wardenParticles);
+        toggle(left, 24, "Список", () -> c.warden, () -> c.warden = !c.warden);
+        toggle(left + 86, 24, "Рамки", () -> c.markers, () -> c.markers = !c.markers);
+        toggle(left + 172, 24, "Частицы", () -> c.wardenParticles, () -> c.wardenParticles = !c.wardenParticles);
 
         button(left, 48, 126, c.wardenZone.isEmpty() ? "Зона: центр здесь" : "Перенести центр", () -> {
             if (client.world != null && client.player != null) {
@@ -51,7 +52,7 @@ public final class ChestScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(label(label, state), button -> {
             flip.run();
             button.setMessage(label(label, state));
-        }).dimensions(x, y, 126, 20).build());
+        }).dimensions(x, y, 84, 20).build());
     }
 
     private static Text label(String label, BooleanSupplier state) {
