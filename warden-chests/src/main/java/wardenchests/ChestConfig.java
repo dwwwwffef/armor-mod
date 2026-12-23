@@ -18,6 +18,8 @@ public final class ChestConfig {
     public boolean markers = true; // boxes visible through blocks
     public int forgetRange = 500; // FORGET_NEVER = shown at any distance
     public static final int FORGET_NEVER = 2000;
+    public boolean showKeyTrials = true; // trial chests for the ordinary key
+    public boolean showOminous = true;   // ender chests, for the ominous key
     public int listRows = 4;
     public int listScale = 70; // percent of the normal text size
     public int listX = 33; // percent of the screen

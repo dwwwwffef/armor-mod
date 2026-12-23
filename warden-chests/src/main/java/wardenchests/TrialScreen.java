@@ -22,9 +22,10 @@ public final class TrialScreen extends Screen {
     private static List<ChestConfig.Chest> trials() {
         long now = System.currentTimeMillis();
         return ChestConfig.get().chests.stream()
-                .filter(c -> c.trial || "ender".equals(c.kind))
+                .filter(c -> (c.trial || "ender".equals(c.kind)) && ChestTracker.shown(c))
                 .sorted(Comparator
-                        .<ChestConfig.Chest>comparingInt(c -> c.open ? (c.readyAt > now ? 0 : 2) : 1)
+                        .<ChestConfig.Chest>comparingInt(c -> ChestTracker.keyTrial(c) ? 0 : 1)
+                        .thenComparingInt(c -> c.open ? (c.readyAt > now ? 0 : 2) : 1)
                         .thenComparingLong(c -> c.readyAt))
                 .toList();
     }

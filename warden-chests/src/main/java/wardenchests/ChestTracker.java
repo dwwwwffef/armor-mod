@@ -379,14 +379,29 @@ public final class ChestTracker {
                 && between(client.player.getBlockZ(), config.z1, config.z2, 100));
     }
 
+    static boolean keyTrial(ChestConfig.Chest chest) {
+        return chest.trial && !"ender".equals(chest.kind);
+    }
+
+    /** Whether the settings let this kind of chest appear. */
+    static boolean shown(ChestConfig.Chest chest) {
+        ChestConfig config = ChestConfig.get();
+        if ("ender".equals(chest.kind)) {
+            return config.showOminous;
+        }
+        return !chest.trial || config.showKeyTrials;
+    }
+
     private static List<ChestConfig.Chest> nearest(MinecraftClient client, String world) {
         List<ChestConfig.Chest> list = new ArrayList<>();
         for (ChestConfig.Chest chest : ChestConfig.get().chests) {
-            if (chest.world.equals(world) && inZone(chest.x, chest.y, chest.z)) {
+            if (chest.world.equals(world) && inZone(chest.x, chest.y, chest.z) && shown(chest)) {
                 list.add(chest);
             }
         }
-        list.sort(Comparator.comparingDouble(c -> distance(client, c)));
+        // Trial chests for the ordinary key come first, then everything else by distance.
+        list.sort(Comparator.<ChestConfig.Chest>comparingInt(c -> keyTrial(c) ? 0 : 1)
+                .thenComparingDouble(c -> distance(client, c)));
         return list;
     }
 
@@ -443,7 +458,7 @@ public final class ChestTracker {
         Vec3d look = client.player.getRotationVec(tickProgress);
         int screenWidth = context.getScaledWindowWidth();
         int screenHeight = context.getScaledWindowHeight();
-        for (ChestConfig.Chest chest : nearest(client, worldKey(client))) {
+        for (ChestConfig.Chest chest : nearest(client, worldKey(client)).reversed()) {
             Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
             double away = distance(client, chest);
             // Behind the camera the projection would be mirrored.
@@ -522,7 +537,7 @@ public final class ChestTracker {
         }
         List<ChestConfig.Chest> list = nearest(client, world);
         // Far from every chest the list is hidden; the chests stay remembered.
-        boolean away = list.isEmpty() ? !nearCity(client) : distance(client, list.get(0)) > range();
+        boolean away = list.isEmpty() ? !nearCity(client) : list.stream().allMatch(c -> distance(client, c) > range());
         if (away && !config.debug) {
             return;
         }
