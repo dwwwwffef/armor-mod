@@ -223,7 +223,7 @@ public final class ChestTracker {
             }
             ChestConfig.Chest known = find(world, pos);
             boolean trial = client.world.getBlockState(pos).isOf(Blocks.ENDER_CHEST) || (known != null && known.trial)
-                    || isTrialSpot(world, pos);
+                    || isTrialSpot(pos);
             // Holograms load from about 8 blocks, on trial chests only from 3-4.
             double reach = trial ? 3.0 : 6.0;
             if (client.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > reach) {
@@ -238,8 +238,8 @@ public final class ChestTracker {
         bare = still;
     }
 
-    private static boolean isTrialSpot(String world, BlockPos pos) {
-        return ChestConfig.get().trialSpots.contains(ChestConfig.spot(world, pos.getX(), pos.getY(), pos.getZ()));
+    private static boolean isTrialSpot(BlockPos pos) {
+        return ChestConfig.get().trialSpots.contains(ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ()));
     }
 
     private static boolean otherHalfLabelled(MinecraftClient client, BlockPos pos, Map<BlockPos, Seen> labelled) {
@@ -338,9 +338,9 @@ public final class ChestTracker {
         }
         if (seen.trial) {
             changed |= ChestConfig.get().trialSpots
-                    .add(ChestConfig.spot(world, pos.getX(), pos.getY(), pos.getZ()));
+                    .add(ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ()));
         }
-        if (!chest.trial && (seen.trial || isTrialSpot(world, pos))) {
+        if (!chest.trial && (seen.trial || isTrialSpot(pos))) {
             chest.trial = true;
             changed = true;
         }

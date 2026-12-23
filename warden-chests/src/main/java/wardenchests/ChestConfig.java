@@ -35,11 +35,11 @@ public final class ChestConfig {
     public boolean debug = false;
     public java.util.List<Chest> chests = new java.util.ArrayList<>();
 
-    /** Places where a trial chest was seen. Kept for good, unlike the timers above. */
+    /** Places where a trial chest was seen: the same on every anarchy, kept for good. */
     public java.util.Set<String> trialSpots = new java.util.HashSet<>();
 
-    public static String spot(String world, int x, int y, int z) {
-        return world + "@" + x + "," + y + "," + z;
+    public static String spot(int x, int y, int z) {
+        return x + "," + y + "," + z;
     }
 
     public static final class Chest {
@@ -68,11 +68,18 @@ public final class ChestConfig {
                 ChestConfig loaded = GSON.fromJson(Files.readString(file(), StandardCharsets.UTF_8), ChestConfig.class);
                 if (loaded != null) {
                     instance = loaded;
+                    // Version 2.2.0 stored the places per anarchy ("world@x,y,z").
+                    loaded.trialSpots = loaded.trialSpots.stream()
+                            .map(s -> s.substring(s.lastIndexOf('@') + 1))
+                            .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
                     // Trial chests remembered by an older version become permanent places.
                     for (Chest chest : loaded.chests) {
                         if (chest.trial) {
-                            loaded.trialSpots.add(spot(chest.world, chest.x, chest.y, chest.z));
+                            loaded.trialSpots.add(spot(chest.x, chest.y, chest.z));
                         }
+                    }
+                    for (Chest chest : loaded.chests) {
+                        chest.trial |= loaded.trialSpots.contains(spot(chest.x, chest.y, chest.z));
                     }
                 }
             }
