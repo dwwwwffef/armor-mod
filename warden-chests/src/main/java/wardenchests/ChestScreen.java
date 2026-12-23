@@ -43,7 +43,7 @@ public final class ChestScreen extends Screen {
         button(left + 130, 196, 126, "Готово", this::close);
     }
 
-    /** How far a chest may be before it is forgotten, in steps of 100 blocks. */
+    /** How far chests are still shown, in steps of 100 blocks. They are not forgotten. */
     private static final class RangeSlider extends SliderWidget {
         RangeSlider(int x, int y, int width) {
             super(x, y, width, 18, Text.empty(), (ChestConfig.get().forgetRange - 100) / 1900.0);
@@ -53,8 +53,8 @@ public final class ChestScreen extends Screen {
         @Override
         protected void updateMessage() {
             int range = ChestConfig.get().forgetRange;
-            setMessage(Text.literal("Забывать дальше: "
-                    + (range >= ChestConfig.FORGET_NEVER ? "никогда" : range + " блоков")));
+            setMessage(Text.literal("Показывать до: "
+                    + (range >= ChestConfig.FORGET_NEVER ? "без предела" : range + " блоков")));
         }
 
         @Override

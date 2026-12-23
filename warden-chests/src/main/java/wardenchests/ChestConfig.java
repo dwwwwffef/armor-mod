@@ -16,7 +16,7 @@ public final class ChestConfig {
     public boolean wardenParticles = true;
     public java.util.Set<String> anarchyServers = new java.util.HashSet<>();
     public boolean markers = true; // boxes visible through blocks
-    public int forgetRange = 500; // FORGET_NEVER = keep at any distance
+    public int forgetRange = 500; // FORGET_NEVER = shown at any distance
     public static final int FORGET_NEVER = 2000;
     public int listRows = 4;
     public int listScale = 70; // percent of the normal text size

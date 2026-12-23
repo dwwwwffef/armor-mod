@@ -143,7 +143,6 @@ public final class ChestTracker {
             // A remembered chest that is no longer there (checked only from close by) is dropped.
             changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) < 8
                     && !isChest(client, new BlockPos(c.x, c.y, c.z)));
-            changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) > range());
         }
         if (changed && ticks % 100 == 0) {
             ChestConfig.save();
