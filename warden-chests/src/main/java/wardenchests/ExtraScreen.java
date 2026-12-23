@@ -22,8 +22,10 @@ public final class ExtraScreen extends Screen {
         toggle(64, "3D варден и стрелка", () -> c.warden3d, () -> c.warden3d = !c.warden3d);
         toggle(88, "Напоминать: обычный ключ", () -> c.remindKey, () -> c.remindKey = !c.remindKey);
         toggle(112, "Напоминать: зловещий ключ", () -> c.remindOminous, () -> c.remindOminous = !c.remindOminous);
+        toggle(136, "Напоминать: обычные и бочки", () -> c.remindPlain, () -> c.remindPlain = !c.remindPlain);
+        toggle(160, "Показывать обычные и бочки", () -> c.showPlain, () -> c.showPlain = !c.showPlain);
         addDrawableChild(ButtonWidget.builder(Text.literal("Назад"), b -> close())
-                .dimensions(width / 2 - 100, 142, 200, 20).build());
+                .dimensions(width / 2 - 100, 190, 200, 20).build());
     }
 
     private void toggle(int y, String label, BooleanSupplier state, Runnable flip) {

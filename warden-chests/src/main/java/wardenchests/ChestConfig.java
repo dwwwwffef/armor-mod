@@ -24,6 +24,8 @@ public final class ChestConfig {
     public boolean warden3d = true;
     public boolean remindKey = true;
     public boolean remindOminous = true;
+    public boolean remindPlain = false; // ordinary chests and barrels
+    public boolean showPlain = true;
     public int listRows = 4;
     public int listScale = 70; // percent of the normal text size
     public int listX = 33; // percent of the screen

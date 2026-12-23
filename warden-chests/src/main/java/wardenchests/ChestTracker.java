@@ -166,6 +166,13 @@ public final class ChestTracker {
                 Route.update(client, nearest(client, world));
             }
         }
+        List<ChestConfig.Chest> route = Route.current();
+        if (config.route && !route.isEmpty() && route.get(0).world.equals(world)
+                && distance(client, route.get(0)) <= range()) {
+            ChestConfig.Chest next = route.get(0);
+            PathFinder.tick(client, new BlockPos(next.x, next.y, next.z),
+                    WARDENS.stream().map(w -> new Vec3d(w.getX(), w.getY(), w.getZ())).toList());
+        }
         if (config.wardenParticles && ticks % 5 == 0) {
             for (ChestConfig.Chest chest : nearest(client, world)) {
                 boolean danger = wardenDistance(chest) <= DANGER;
@@ -422,7 +429,7 @@ public final class ChestTracker {
         if ("ender".equals(chest.kind)) {
             return config.showOminous;
         }
-        return !chest.trial || config.showKeyTrials;
+        return chest.trial ? config.showKeyTrials : config.showPlain;
     }
 
     private static List<ChestConfig.Chest> nearest(MinecraftClient client, String world) {
