@@ -175,6 +175,7 @@ final class Advisor {
         if (fresh) {
             lastPlayer = player;
             HITS.clear();
+            Fight.reset();
             lastHealth = -1;
             held = null;
         }
@@ -182,6 +183,7 @@ final class Advisor {
         float health = player.getHealth() + player.getAbsorptionAmount();
         if (lastHealth >= 0 && health < lastHealth - 0.01F) {
             HITS.addLast(new Hit(now, lastHealth - health));
+            Fight.damaged(lastHealth - health);
         }
         lastHealth = health;
         while (!HITS.isEmpty() && now - HITS.getFirst().time() > WINDOW) {
@@ -189,6 +191,7 @@ final class Advisor {
         }
         scan(client, player, now, fresh);
         decide(player, health, now);
+        Fight.tick(client, player, health, reserve(now));
     }
 
     /** A notice and a sound ten seconds before strength, speed or resistance ends, and when it does. */
@@ -301,6 +304,16 @@ final class Advisor {
 
     private static boolean available(Item item, long now) {
         return !item.cooling() && now >= READY[item.heal().ordinal()];
+    }
+
+    /** Hit points still to be had from the items that are ready: the best one of each kind. */
+    private static float reserve(long now) {
+        float total = 0;
+        for (Heal heal : new Heal[] {Heal.GAPPLE, Heal.POTION, Heal.ENCHANTED}) {
+            total += (float) ITEMS.stream().filter(i -> i.heal() == heal && available(i, now))
+                    .mapToDouble(Item::total).max().orElse(0);
+        }
+        return total;
     }
 
     private static String where(Item item) {
@@ -441,6 +454,7 @@ final class Advisor {
             line(context, client, second, (context.getScaledWindowWidth() - width) / 2,
                     context.getScaledWindowHeight() / 2 + 38, 0xFFFFFFFF);
         }
+        Fight.render(context);
         int noticeY = 58;
         for (int i = 0; i < NOTICES.length; i++) {
             if (now < NOTICE_UNTIL[i]) {

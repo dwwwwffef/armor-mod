@@ -14,6 +14,7 @@ public final class Config {
 
     public boolean enabled = true;
     public boolean sound = true;
+    public boolean fight = true; // who is winning
     public int gappleCooldown = 15; // seconds; set to the server's values
     public int enchantedCooldown = 60;
     public int potionCooldown = 30;

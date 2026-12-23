@@ -19,8 +19,9 @@ public final class SettingsScreen extends Screen {
     @Override
     protected void init() {
         Config c = Config.get();
-        toggle(width / 2 - 100, "Помощник", () -> c.enabled, () -> c.enabled = !c.enabled);
-        toggle(width / 2 + 2, "Звук", () -> c.sound, () -> c.sound = !c.sound);
+        toggle(width / 2 - 100, "Хил", () -> c.enabled, () -> c.enabled = !c.enabled);
+        toggle(width / 2 - 32, "Звук", () -> c.sound, () -> c.sound = !c.sound);
+        toggle(width / 2 + 36, "Бой", () -> c.fight, () -> c.fight = !c.fight);
         number(0, c.gappleCooldown, v -> c.gappleCooldown = v);
         number(1, c.enchantedCooldown, v -> c.enchantedCooldown = v);
         number(2, c.potionCooldown, v -> c.potionCooldown = v);
@@ -36,7 +37,7 @@ public final class SettingsScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(label(label, state), button -> {
             flip.run();
             button.setMessage(label(label, state));
-        }).dimensions(x, 24, 98, 20).build());
+        }).dimensions(x, 24, 64, 20).build());
     }
 
     private static Text label(String label, BooleanSupplier state) {
