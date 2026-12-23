@@ -19,7 +19,7 @@ public final class SettingsScreen extends Screen {
     @Override
     protected void init() {
         Config c = Config.get();
-        toggle(width / 2 - 100, "Хил", () -> c.enabled, () -> c.enabled = !c.enabled);
+        toggle(width / 2 - 100, "Мод", () -> c.enabled, () -> c.enabled = !c.enabled);
         toggle(width / 2 - 32, "Звук", () -> c.sound, () -> c.sound = !c.sound);
         toggle(width / 2 + 36, "Бой", () -> c.fight, () -> c.fight = !c.fight);
         number(0, c.gappleCooldown, v -> c.gappleCooldown = v);
