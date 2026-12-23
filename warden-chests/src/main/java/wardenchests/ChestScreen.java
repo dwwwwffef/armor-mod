@@ -32,9 +32,10 @@ public final class ChestScreen extends Screen {
         toggle(left + 86, 121, "Диагн.", () -> c.debug, () -> c.debug = !c.debug);
         button(left + 172, 121, 84, "Забыть всё", () -> c.chests.clear());
 
-        number(left + 70, 147, c.wardenHudX, v -> c.wardenHudX = Math.max(0, Math.min(90, v)));
-        number(left + 172, 147, c.wardenHudY, v -> c.wardenHudY = Math.max(0, Math.min(90, v)));
-        number(left + 70, 170, c.wardenRows, v -> c.wardenRows = Math.max(1, Math.min(20, v)));
+        number(left + 70, 147, c.listX, v -> c.listX = Math.max(0, Math.min(90, v)));
+        number(left + 172, 147, c.listY, v -> c.listY = Math.max(0, Math.min(90, v)));
+        number(left + 70, 170, c.listRows, v -> c.listRows = Math.max(1, Math.min(10, v)));
+        number(left + 172, 170, c.listScale, v -> c.listScale = v);
 
         button(left, 196, 126, "§6Все испытания", () -> client.setScreen(new TrialScreen(this)));
         button(left + 130, 196, 126, "Готово", this::close);
@@ -82,6 +83,7 @@ public final class ChestScreen extends Screen {
         note(context, "Список X %", left, 153);
         note(context, "Y %", left + 156, 153);
         note(context, "Строк", left, 176);
+        note(context, "A %", left + 156, 176);
     }
 
     private void note(DrawContext context, String text, int x, int y) {

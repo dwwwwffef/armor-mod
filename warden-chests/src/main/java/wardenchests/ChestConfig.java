@@ -16,9 +16,10 @@ public final class ChestConfig {
     public boolean wardenParticles = true;
     public java.util.Set<String> anarchyServers = new java.util.HashSet<>();
     public boolean markers = true; // boxes visible through blocks
-    public int wardenRows = 6;
-    public int wardenHudX = 22; // percent of the screen
-    public int wardenHudY = 30;
+    public int listRows = 4;
+    public int listScale = 70; // percent of the normal text size
+    public int listX = 33; // percent of the screen
+    public int listY = 9;
     // Warden city, both ends of each range in any order.
     public boolean zone = true;
     public int x1 = -2100;

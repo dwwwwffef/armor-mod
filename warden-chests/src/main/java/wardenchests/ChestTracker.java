@@ -392,7 +392,8 @@ public final class ChestTracker {
         return left > 0 ? clock : "ГОТОВ";
     }
 
-    private static final int PANEL = 156;
+    private static final int PANEL = 98;
+    private static final int ROW = 10;
     /** Ender chests: trial chests that need the ominous key. */
     private static final int PURPLE = 0xFFC060FF;
     /** Trial chests that open with the ordinary trial key. */
@@ -431,62 +432,59 @@ public final class ChestTracker {
             return;
         }
         List<ChestConfig.Chest> list = nearest(client, world);
-        // Remembered chests stay listed anywhere on this anarchy.
-        if (list.isEmpty() && !nearCity(client) && !config.debug) {
+        // Far from every chest the list is hidden; the chests stay remembered.
+        boolean away = list.isEmpty() ? !nearCity(client) : distance(client, list.get(0)) > VIEW_RANGE;
+        if (away && !config.debug) {
             return;
         }
         TextRenderer font = client.textRenderer;
-        int rows = Math.min(config.wardenRows, list.size());
-        int height = 27 + Math.max(1, rows) * ROW;
-        int x = Math.max(2, Math.min(context.getScaledWindowWidth() - PANEL - 2,
-                context.getScaledWindowWidth() * config.wardenHudX / 100));
-        int y = Math.max(2, context.getScaledWindowHeight() * config.wardenHudY / 100);
+        int rows = Math.min(config.listRows, list.size());
+        int height = 12 + Math.max(1, rows) * ROW;
+        float scale = Math.max(40, Math.min(150, config.listScale)) / 100.0F;
+        int x = Math.max(2, Math.min(context.getScaledWindowWidth() - (int) (PANEL * scale) - 2,
+                context.getScaledWindowWidth() * config.listX / 100));
+        int y = Math.max(2, context.getScaledWindowHeight() * config.listY / 100);
 
         double warden = Double.MAX_VALUE;
         for (Entity entity : WARDENS) {
             warden = Math.min(warden, client.player.distanceTo(entity));
         }
 
-        context.fill(x, y, x + PANEL, y + height, 0xB0101418);
-        context.fill(x, y, x + PANEL, y + 25, 0xE00B2A30);
-        context.fill(x, y + 25, x + PANEL, y + 26, 0xFF29DFEB);
-        context.drawStrokedRectangle(x, y, PANEL, height, 0x8029DFEB);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(x, y);
+        context.getMatrices().scale(scale, scale);
+        context.fill(0, 0, PANEL, height, 0x80101418);
+        context.fill(0, 10, PANEL, 11, 0xC029DFEB);
         String number = anarchy(client);
-        context.drawTextWithShadow(font, Text.literal("СУНДУКИ " + list.size()), x + 6, y + 4, 0xFF29DFEB);
-        if (number != null) {
-            String tag = "Ан-" + number;
-            context.drawTextWithShadow(font, Text.literal(tag), x + PANEL - 6 - font.getWidth(tag), y + 4, 0xFF9AA8AE);
+        String header = (number == null ? "Сундуки " : "Ан-" + number + " · ") + list.size();
+        context.drawTextWithShadow(font, Text.literal(header), 3, 1, 0xFF29DFEB);
+        if (warden != Double.MAX_VALUE) {
+            String state = "В " + Math.round(warden) + "м";
+            context.drawTextWithShadow(font, Text.literal(state), PANEL - 3 - font.getWidth(state), 1, 0xFFFF6060);
         }
-        String state = warden == Double.MAX_VALUE ? "Варден не виден" : "Варден " + Math.round(warden) + "м";
-        context.drawTextWithShadow(font, Text.literal(state), x + 6, y + 15,
-                warden == Double.MAX_VALUE ? 0xFF6F7D83 : 0xFFFF6060);
-
         if (config.debug) {
             context.drawTextWithShadow(font, Text.literal(
                     "надписей " + labels + ", таймеров " + timers + ", без сундука " + noChest),
-                    x, y - 10, 0xFFFF88FF);
+                    0, height + 2, 0xFFFF88FF);
         }
         if (list.isEmpty()) {
-            context.drawTextWithShadow(font, Text.literal("Подойдите к таймеру"), x + 6, y + 32, 0xFF9AA8AE);
+            context.drawTextWithShadow(font, Text.literal("пусто"), 5, 13, 0xFF9AA8AE);
         }
         for (int i = 0; i < rows; i++) {
             ChestConfig.Chest chest = list.get(i);
-            int top = y + 27 + i * ROW;
-            String time = status(chest);
+            int top = 12 + i * ROW;
+            String time = status(chest).replace("ОТКРЫТ", "откр");
             double danger = wardenDistance(chest);
-            int accent = danger <= DANGER ? 0xFFFF3333
-                    : highlighted(chest) ? kindColor(chest)
-                    : chest.open && !time.equals("закрылся") ? 0xFF29DFEB
-                    : time.equals("закрылся") ? 0xFF5A6468 : 0xFFFFD24A;
-            int back = danger <= DANGER ? 0x60801010
-                    : highlighted(chest) ? (kindColor(chest) & 0x00FFFFFF) | 0x50000000 : 0x30FFFFFF;
-            context.fill(x + 3, top, x + PANEL - 3, top + ROW - 2, back);
-            context.fill(x + 3, top, x + 5, top + ROW - 2, accent);
-            context.drawItem(icon(chest), x + 8, top);
-            context.drawTextWithShadow(font, Text.literal(time), x + 28, top + 5, accent);
+            // The stripe tells the key, the text colour tells whether it is time to go.
+            int stripe = danger <= DANGER ? 0xFFFF3333 : kindColor(chest);
+            int color = danger <= DANGER ? 0xFFFF5555
+                    : highlighted(chest) ? kindColor(chest) : 0xFFC8D0D4;
+            context.fill(1, top, 3, top + ROW - 1, stripe);
+            context.drawTextWithShadow(font, Text.literal(time), 6, top + 1, color);
             String where = Math.round(distance(client, chest)) + "м " + arrow(client, chest);
-            context.drawTextWithShadow(font, Text.literal(where), x + PANEL - 7 - font.getWidth(where), top + 5,
+            context.drawTextWithShadow(font, Text.literal(where), PANEL - 3 - font.getWidth(where), top + 1,
                     0xFFE8EEF0);
         }
+        context.getMatrices().popMatrix();
     }
 }
