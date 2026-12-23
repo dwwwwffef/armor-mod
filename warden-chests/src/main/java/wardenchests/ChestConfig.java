@@ -35,6 +35,13 @@ public final class ChestConfig {
     public boolean debug = false;
     public java.util.List<Chest> chests = new java.util.ArrayList<>();
 
+    /** Places where a trial chest was seen. Kept for good, unlike the timers above. */
+    public java.util.Set<String> trialSpots = new java.util.HashSet<>();
+
+    public static String spot(String world, int x, int y, int z) {
+        return world + "@" + x + "," + y + "," + z;
+    }
+
     public static final class Chest {
         public String world;
         public int x;
@@ -61,6 +68,12 @@ public final class ChestConfig {
                 ChestConfig loaded = GSON.fromJson(Files.readString(file(), StandardCharsets.UTF_8), ChestConfig.class);
                 if (loaded != null) {
                     instance = loaded;
+                    // Trial chests remembered by an older version become permanent places.
+                    for (Chest chest : loaded.chests) {
+                        if (chest.trial) {
+                            loaded.trialSpots.add(spot(chest.world, chest.x, chest.y, chest.z));
+                        }
+                    }
                 }
             }
         } catch (IOException | RuntimeException e) {

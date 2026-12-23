@@ -49,8 +49,11 @@ public final class ChestTracker {
     /** A chest not seen for this long is forgotten; trial chests are kept longer. */
     private static final long KEEP_PLAIN = 20 * 60_000L;
     private static final long KEEP_TRIAL = 35 * 60_000L;
-    /** Scans (two per second) without a hologram before a chest counts as ready. */
-    private static final int BARE_SCANS = 4;
+    /**
+     * Scans (ten per second) without a hologram before a trial chest counts as ready: its label
+     * loads late. An ordinary chest or barrel is marked at once.
+     */
+    private static final int TRIAL_BARE_SCANS = 20;
     private static Map<BlockPos, Integer> bare = new HashMap<>();
     private static int ticks;
     private static boolean changed;
@@ -132,7 +135,7 @@ public final class ChestTracker {
         }
         ChestConfig config = ChestConfig.get();
         String world = worldKey(client);
-        if (ticks % 10 == 0 && !world.endsWith(UNKNOWN)) {
+        if (ticks % 2 == 0 && !world.endsWith(UNKNOWN)) {
             scan(client, world);
             // A remembered chest that is no longer there (checked only from close by) is dropped.
             changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) < 8
@@ -219,7 +222,8 @@ public final class ChestTracker {
                 continue;
             }
             ChestConfig.Chest known = find(world, pos);
-            boolean trial = client.world.getBlockState(pos).isOf(Blocks.ENDER_CHEST) || (known != null && known.trial);
+            boolean trial = client.world.getBlockState(pos).isOf(Blocks.ENDER_CHEST) || (known != null && known.trial)
+                    || isTrialSpot(world, pos);
             // Holograms load from about 8 blocks, on trial chests only from 3-4.
             double reach = trial ? 3.0 : 6.0;
             if (client.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > reach) {
@@ -227,11 +231,15 @@ public final class ChestTracker {
             }
             int scans = bare.getOrDefault(pos, 0) + 1;
             still.put(pos, scans);
-            if (scans >= BARE_SCANS) {
+            if (scans >= (trial ? TRIAL_BARE_SCANS : 1)) {
                 remember(client, world, pos, new Seen());
             }
         }
         bare = still;
+    }
+
+    private static boolean isTrialSpot(String world, BlockPos pos) {
+        return ChestConfig.get().trialSpots.contains(ChestConfig.spot(world, pos.getX(), pos.getY(), pos.getZ()));
     }
 
     private static boolean otherHalfLabelled(MinecraftClient client, BlockPos pos, Map<BlockPos, Seen> labelled) {
@@ -328,7 +336,11 @@ public final class ChestTracker {
             chest.kind = kind;
             changed = true;
         }
-        if (seen.trial && !chest.trial) {
+        if (seen.trial) {
+            changed |= ChestConfig.get().trialSpots
+                    .add(ChestConfig.spot(world, pos.getX(), pos.getY(), pos.getZ()));
+        }
+        if (!chest.trial && (seen.trial || isTrialSpot(world, pos))) {
             chest.trial = true;
             changed = true;
         }
