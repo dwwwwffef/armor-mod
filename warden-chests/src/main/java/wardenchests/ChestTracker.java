@@ -392,7 +392,7 @@ public final class ChestTracker {
         return left > 0 ? clock : "ГОТОВ";
     }
 
-    private static final int PANEL = 98;
+    private static final int PANEL = 106;
     private static final int ROW = 10;
     /** Ender chests: trial chests that need the ominous key. */
     private static final int PURPLE = 0xFFC060FF;
@@ -438,7 +438,7 @@ public final class ChestTracker {
         }
         TextRenderer font = client.textRenderer;
         int rows = Math.min(config.listRows, list.size());
-        int height = 12 + Math.max(1, rows) * ROW;
+        int height = 22 + Math.max(1, rows) * ROW;
         float scale = Math.max(40, Math.min(150, config.listScale)) / 100.0F;
         int x = Math.max(2, Math.min(context.getScaledWindowWidth() - (int) (PANEL * scale) - 2,
                 context.getScaledWindowWidth() * config.listX / 100));
@@ -453,25 +453,24 @@ public final class ChestTracker {
         context.getMatrices().translate(x, y);
         context.getMatrices().scale(scale, scale);
         context.fill(0, 0, PANEL, height, 0x80101418);
-        context.fill(0, 10, PANEL, 11, 0xC029DFEB);
+        context.fill(0, 20, PANEL, 21, 0xC029DFEB);
         String number = anarchy(client);
         String header = (number == null ? "Сундуки " : "Ан-" + number + " · ") + list.size();
         context.drawTextWithShadow(font, Text.literal(header), 3, 1, 0xFF29DFEB);
-        if (warden != Double.MAX_VALUE) {
-            String state = "В " + Math.round(warden) + "м";
-            context.drawTextWithShadow(font, Text.literal(state), PANEL - 3 - font.getWidth(state), 1, 0xFFFF6060);
-        }
+        context.drawTextWithShadow(font, Text.literal(
+                        warden == Double.MAX_VALUE ? "Варден не виден" : "Варден " + Math.round(warden) + "м"),
+                3, 11, warden == Double.MAX_VALUE ? 0xFF8A979D : 0xFFFF6060);
         if (config.debug) {
             context.drawTextWithShadow(font, Text.literal(
                     "надписей " + labels + ", таймеров " + timers + ", без сундука " + noChest),
                     0, height + 2, 0xFFFF88FF);
         }
         if (list.isEmpty()) {
-            context.drawTextWithShadow(font, Text.literal("пусто"), 5, 13, 0xFF9AA8AE);
+            context.drawTextWithShadow(font, Text.literal("пусто"), 5, 23, 0xFF9AA8AE);
         }
         for (int i = 0; i < rows; i++) {
             ChestConfig.Chest chest = list.get(i);
-            int top = 12 + i * ROW;
+            int top = 22 + i * ROW;
             String time = status(chest).replace("ОТКРЫТ", "откр");
             double danger = wardenDistance(chest);
             // The stripe tells the key, the text colour tells whether it is time to go.
@@ -479,7 +478,13 @@ public final class ChestTracker {
             int color = danger <= DANGER ? 0xFFFF5555
                     : highlighted(chest) ? kindColor(chest) : 0xFFC8D0D4;
             context.fill(1, top, 3, top + ROW - 1, stripe);
-            context.drawTextWithShadow(font, Text.literal(time), 6, top + 1, color);
+            // A small icon of the chest (or of its key), shrunk to the row height.
+            context.getMatrices().pushMatrix();
+            context.getMatrices().translate(4, top);
+            context.getMatrices().scale(0.58F, 0.58F);
+            context.drawItem(icon(chest), 0, 0);
+            context.getMatrices().popMatrix();
+            context.drawTextWithShadow(font, Text.literal(time), 15, top + 1, color);
             String where = Math.round(distance(client, chest)) + "м " + arrow(client, chest);
             context.drawTextWithShadow(font, Text.literal(where), PANEL - 3 - font.getWidth(where), top + 1,
                     0xFFE8EEF0);
