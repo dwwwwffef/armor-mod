@@ -406,7 +406,6 @@ public final class ChestTracker {
         }
         return chest.trial ? ORANGE : 0xFF00FF00;
     }
-    private static final int ROW = 19;
 
     static ItemStack icon(ChestConfig.Chest chest) {
         if ("ender".equals(chest.kind)) {
