@@ -21,6 +21,7 @@ import net.minecraft.item.Items;
 import net.minecraft.item.consume.ApplyEffectsConsumeEffect;
 import net.minecraft.item.consume.ConsumeEffect;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.Arm;
 import net.minecraft.text.Text;
 
 /** Watches health, damage, armour and cooldowns and says what to use. It never uses anything itself. */
@@ -59,6 +60,10 @@ final class Advisor {
     private static Object lastPlayer;
     private static String advice = "";
     private static String second = "";
+    private static Item pick; // what the advice is about
+    /** When the game started showing a cooldown, per kind; 0 = none. */
+    private static final long[] COOLING_SINCE = new long[4];
+    private static final boolean[] WAS_COOLING = new boolean[4];
     private static String last = "";
 
     private Advisor() {
@@ -201,9 +206,45 @@ final class Advisor {
             }
         }
         System.arraycopy(count, 0, COUNT, 0, 4);
+        learn(now, fresh);
         Item main = item(player, player.getMainHandStack(), 1);
         Item off = item(player, offStack, 0);
         held = main != null ? main.heal() : off != null ? off.heal() : null;
+    }
+
+    /**
+     * When the server sends its cooldowns to the game, they are used as they are, and their
+     * length is measured and saved, so that it does not have to be typed in.
+     */
+    private static void learn(long now, boolean fresh) {
+        for (Heal heal : Heal.values()) {
+            int n = heal.ordinal();
+            if (heal == Heal.FOOD) {
+                continue;
+            }
+            boolean present = ITEMS.stream().anyMatch(i -> i.heal() == heal);
+            boolean cooling = ITEMS.stream().anyMatch(i -> i.heal() == heal && i.cooling());
+            if (fresh || !present) {
+                COOLING_SINCE[n] = 0; // cannot tell when it ends
+            } else if (cooling && !WAS_COOLING[n]) {
+                COOLING_SINCE[n] = now;
+            } else if (!cooling && WAS_COOLING[n]) {
+                READY[n] = 0; // the game knows better than the typed number
+                int seconds = Math.round((now - COOLING_SINCE[n]) / 1000.0F);
+                if (COOLING_SINCE[n] > 0 && seconds >= 3 && seconds <= 600 && seconds != cooldown(heal)) {
+                    Config c = Config.get();
+                    switch (heal) {
+                        case GAPPLE -> c.gappleCooldown = seconds;
+                        case POTION -> c.potionCooldown = seconds;
+                        case ENCHANTED -> c.enchantedCooldown = seconds;
+                        default -> { }
+                    }
+                    Config.save();
+                }
+                COOLING_SINCE[n] = 0;
+            }
+            WAS_COOLING[n] = present && cooling;
+        }
     }
 
     private static float damagePerSecond() {
@@ -260,6 +301,7 @@ final class Advisor {
                 && 20.0F / Math.max(1, 50 >> regen.getAmplifier()) >= dps;
         String text = "";
         String other = "";
+        pick = null;
         boolean need = critical || low && (missing >= 4 || dps > 0) || hungry && missing >= 4;
         if (player.isAlive() && need) {
             List<Item> items = ranked(now, critical, Math.min(8, Math.max(4, missing)));
@@ -272,6 +314,7 @@ final class Advisor {
             } else if (!items.isEmpty()) {
                 text = order(items.get(0));
                 Item first = items.get(0);
+                pick = first;
                 other = items.stream().filter(i -> !i.name().equals(first.name())).findFirst()
                         .map(i -> "или: " + i.name() + where(i)).orElse("");
             } else if (critical) {
@@ -354,6 +397,17 @@ final class Advisor {
             line(context, client, second, (context.getScaledWindowWidth() - width) / 2,
                     context.getScaledWindowHeight() / 2 + 38, 0xFFFFFFFF);
         }
+        if (pick != null && pick.slot() >= 0) {
+            highlight(context, player, pick.slot(), now);
+        } else if (pick != null) {
+            String take = "ВОЗЬМИ ИЗ ИНВЕНТАРЯ: " + pick.name();
+            int width = client.textRenderer.getWidth(take);
+            int cx = (context.getScaledWindowWidth() - width) / 2;
+            int cy = context.getScaledWindowHeight() / 4;
+            context.fill(cx - 8, cy - 7, cx + width + 8, cy + 15, now / 300 % 2 == 0 ? 0xF0D000D0 : 0xF0700070);
+            context.drawStrokedRectangle(cx - 8, cy - 7, width + 16, 22, 0xFF00FFFF);
+            context.drawTextWithShadow(client.textRenderer, Text.literal(take), cx, cy, 0xFFFFFFFF);
+        }
         if (!advice.isEmpty()) {
             int width = client.textRenderer.getWidth(advice);
             int cx = (context.getScaledWindowWidth() - width) / 2;
@@ -361,6 +415,23 @@ final class Advisor {
             context.fill(cx - 5, cy - 4, cx + width + 5, cy + 12, 0xD0A00000);
             context.drawTextWithShadow(client.textRenderer, Text.literal(advice), cx, cy, 0xFFFFFF55);
         }
+    }
+
+    /** A blinking bright frame on the hotbar (or off hand) slot that should be used. */
+    private static void highlight(DrawContext context, PlayerEntity player, int slot, long now) {
+        int centre = context.getScaledWindowWidth() / 2;
+        int top = context.getScaledWindowHeight() - 22;
+        int left;
+        if (slot > 0) {
+            left = centre - 91 + (slot - 1) * 20;
+        } else {
+            left = player.getMainArm() == Arm.RIGHT ? centre - 120 : centre + 98;
+        }
+        int color = now / 250 % 2 == 0 ? 0x00FFFF : 0xFF00FF;
+        context.fill(left, top, left + 22, top + 22, 0x70000000 | color);
+        context.drawStrokedRectangle(left, top, 22, 22, 0xFF000000 | color);
+        context.drawStrokedRectangle(left - 1, top - 1, 24, 24, 0xFF000000 | color);
+        context.drawStrokedRectangle(left - 2, top - 2, 26, 26, 0xFFFFFFFF);
     }
 
     private static void line(DrawContext context, MinecraftClient client, String text, int x, int y, int color) {
