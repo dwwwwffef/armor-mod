@@ -5,6 +5,7 @@ import java.util.function.IntConsumer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.SliderWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 
@@ -37,8 +38,29 @@ public final class ChestScreen extends Screen {
         number(left + 70, 170, c.listRows, v -> c.listRows = Math.max(1, Math.min(10, v)));
         number(left + 172, 170, c.listScale, v -> c.listScale = v);
 
+        addDrawableChild(new RangeSlider(left, 219, 256));
         button(left, 196, 126, "§6Все испытания", () -> client.setScreen(new TrialScreen(this)));
         button(left + 130, 196, 126, "Готово", this::close);
+    }
+
+    /** How far a chest may be before it is forgotten, in steps of 100 blocks. */
+    private static final class RangeSlider extends SliderWidget {
+        RangeSlider(int x, int y, int width) {
+            super(x, y, width, 18, Text.empty(), (ChestConfig.get().forgetRange - 100) / 1900.0);
+            updateMessage();
+        }
+
+        @Override
+        protected void updateMessage() {
+            int range = ChestConfig.get().forgetRange;
+            setMessage(Text.literal("Забывать дальше: "
+                    + (range >= ChestConfig.FORGET_NEVER ? "никогда" : range + " блоков")));
+        }
+
+        @Override
+        protected void applyValue() {
+            ChestConfig.get().forgetRange = 100 + (int) Math.round(value * 19) * 100;
+        }
     }
 
     private void button(int x, int y, int w, String label, Runnable action) {

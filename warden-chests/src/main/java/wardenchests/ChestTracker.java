@@ -14,6 +14,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.block.AbstractChestBlock;
 import net.minecraft.block.BarrelBlock;
+import net.minecraft.block.enums.ChestType;
+import net.minecraft.block.ChestBlock;
+import net.minecraft.block.BlockState;
 import net.minecraft.item.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.client.font.TextRenderer;
@@ -43,8 +46,14 @@ public final class ChestTracker {
     /** A chest this close to a warden is marked red. */
     private static final double DANGER = 10.0;
     private static final List<Entity> WARDENS = new ArrayList<>();
-    /** Boxes and particles are hidden farther away than this; the list still keeps the chest. */
-    private static final double VIEW_RANGE = 500.0;
+    /** A chest not seen for this long is forgotten; trial chests are kept longer. */
+    private static final long KEEP_PLAIN = 20 * 60_000L;
+    private static final long KEEP_TRIAL = 35 * 60_000L;
+    /** Scans (two per second) without a hologram before a chest counts as ready. */
+    private static final int BARE_SCANS = 4;
+    private static Map<BlockPos, Integer> bare = new HashMap<>();
+    private static String lastAnarchy;
+    private static long unknownSince;
     private static int ticks;
     private static boolean changed;
     private static int labels;
@@ -62,6 +71,7 @@ public final class ChestTracker {
                 (context, tickCounter) -> {
                     renderMarkers(context, tickCounter.getTickProgress(false));
                     render(context);
+                    renderWardenAlert(context);
                 });
     }
 
@@ -100,14 +110,24 @@ public final class ChestTracker {
     }
 
     private static void tick(MinecraftClient client) {
+        ticks++;
+        // Runs on the wall clock, so time spent outside the game counts too.
+        if (ticks % 20 == 0) {
+            long now = System.currentTimeMillis();
+            changed |= ChestConfig.get().chests.removeIf(c ->
+                    now - c.seenAt > (c.trial || "ender".equals(c.kind) ? KEEP_TRIAL : KEEP_PLAIN));
+        }
+        if (client.world == null) {
+            lastAnarchy = null;
+        }
         if (!active(client)) {
             return;
         }
-        ticks++;
         if (client.world != lastWorld) {
             lastWorld = client.world;
             settledAt = System.currentTimeMillis() + 3000;
             WARDENS.clear();
+            bare.clear();
         }
         if (System.currentTimeMillis() < settledAt) {
             return;
@@ -116,12 +136,14 @@ public final class ChestTracker {
             findWardens(client);
         }
         ChestConfig config = ChestConfig.get();
+        forgetOnEntry(client);
         String world = worldKey(client);
         if (ticks % 10 == 0 && !world.endsWith(UNKNOWN)) {
             scan(client, world);
             // A remembered chest that is no longer there (checked only from close by) is dropped.
             changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) < 8
                     && !isChest(client, new BlockPos(c.x, c.y, c.z)));
+            changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) > range());
         }
         if (changed && ticks % 100 == 0) {
             ChestConfig.save();
@@ -183,6 +205,83 @@ public final class ChestTracker {
         return chest.open ? !over : over;
     }
 
+    /** Entering an anarchy starts with a clean list for it; other anarchies are kept. */
+    private static void forgetOnEntry(MinecraftClient client) {
+        String number = anarchy(client);
+        long now = System.currentTimeMillis();
+        if (number == null) {
+            // A short gap is only the sidebar reloading; a long one means the hub.
+            if (unknownSince == 0) {
+                unknownSince = now;
+            } else if (now - unknownSince > 10_000L) {
+                lastAnarchy = null;
+            }
+            return;
+        }
+        unknownSince = 0;
+        String server = client.getCurrentServerEntry() == null ? "local" : client.getCurrentServerEntry().address;
+        String entry = server + "#" + number;
+        if (!entry.equals(lastAnarchy)) {
+            lastAnarchy = entry;
+            changed |= ChestConfig.get().chests.removeIf(
+                    c -> c.world.startsWith(server + "|") && c.world.endsWith("#" + number));
+        }
+    }
+
+    private static double range() {
+        int range = ChestConfig.get().forgetRange;
+        return range >= ChestConfig.FORGET_NEVER ? Double.MAX_VALUE : range;
+    }
+
+    /** A chest or barrel in the city that is looked at up close and has no hologram is ready. */
+    private static void markBare(MinecraftClient client, String world, Map<BlockPos, Seen> labelled) {
+        if (!ChestConfig.get().zone) {
+            return; // without a zone this would pick up the chests of a base
+        }
+        Map<BlockPos, Integer> still = new HashMap<>();
+        BlockPos me = client.player.getBlockPos();
+        for (BlockPos cursor : BlockPos.iterate(me.add(-6, -3, -6), me.add(6, 4, 6))) {
+            if (!isChest(client, cursor) || !inZone(cursor.getX(), cursor.getY(), cursor.getZ())) {
+                continue;
+            }
+            BlockPos pos = cursor.toImmutable();
+            if (labelled.containsKey(pos) || otherHalfLabelled(client, pos, labelled)) {
+                continue;
+            }
+            ChestConfig.Chest known = find(world, pos);
+            boolean trial = client.world.getBlockState(pos).isOf(Blocks.ENDER_CHEST) || (known != null && known.trial);
+            // Holograms load from about 8 blocks, on trial chests only from 3-4.
+            double reach = trial ? 3.0 : 6.0;
+            if (client.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > reach) {
+                continue;
+            }
+            int scans = bare.getOrDefault(pos, 0) + 1;
+            still.put(pos, scans);
+            if (scans >= BARE_SCANS) {
+                remember(client, world, pos, new Seen());
+            }
+        }
+        bare = still;
+    }
+
+    private static boolean otherHalfLabelled(MinecraftClient client, BlockPos pos, Map<BlockPos, Seen> labelled) {
+        BlockState state = client.world.getBlockState(pos);
+        if (!state.contains(ChestBlock.CHEST_TYPE) || state.get(ChestBlock.CHEST_TYPE) == ChestType.SINGLE) {
+            return false;
+        }
+        return labelled.containsKey(pos.north()) || labelled.containsKey(pos.south())
+                || labelled.containsKey(pos.east()) || labelled.containsKey(pos.west());
+    }
+
+    private static ChestConfig.Chest find(String world, BlockPos pos) {
+        for (ChestConfig.Chest chest : ChestConfig.get().chests) {
+            if (chest.world.equals(world) && chest.x == pos.getX() && chest.y == pos.getY() && chest.z == pos.getZ()) {
+                return chest;
+            }
+        }
+        return null;
+    }
+
     /** What the holograms above one chest say at the moment. */
     private static final class Seen {
         Long seconds;
@@ -232,28 +331,13 @@ public final class ChestTracker {
                 seen.trial |= seen.open;
             }
         }
-        chests.forEach((pos, seen) -> remember(world, pos, seen));
-        for (ChestConfig.Chest chest : ChestConfig.get().chests) {
-            BlockPos pos = new BlockPos(chest.x, chest.y, chest.z);
-            if (chest.world.equals(world) && chests.containsKey(pos)) {
-                Block block = client.world.getBlockState(pos).getBlock();
-                String kind = block instanceof BarrelBlock ? "barrel" : block == Blocks.ENDER_CHEST ? "ender" : null;
-                if (!Objects.equals(kind, chest.kind)) {
-                    chest.kind = kind;
-                    changed = true;
-                }
-            }
-        }
+        chests.forEach((pos, seen) -> remember(client, world, pos, seen));
+        markBare(client, world, chests);
     }
 
-    private static void remember(String world, BlockPos pos, Seen seen) {
+    private static void remember(MinecraftClient client, String world, BlockPos pos, Seen seen) {
         long now = System.currentTimeMillis();
-        ChestConfig.Chest chest = null;
-        for (ChestConfig.Chest known : ChestConfig.get().chests) {
-            if (known.world.equals(world) && known.x == pos.getX() && known.y == pos.getY() && known.z == pos.getZ()) {
-                chest = known;
-            }
-        }
+        ChestConfig.Chest chest = find(world, pos);
         if (chest == null) {
             chest = new ChestConfig.Chest();
             chest.world = world;
@@ -262,6 +346,16 @@ public final class ChestTracker {
             chest.z = pos.getZ();
             chest.readyAt = now;
             ChestConfig.get().chests.add(chest);
+            changed = true;
+        }
+        if (now - chest.seenAt > 10_000L) {
+            changed = true;
+        }
+        chest.seenAt = now;
+        Block block = client.world.getBlockState(pos).getBlock();
+        String kind = block instanceof BarrelBlock ? "barrel" : block == Blocks.ENDER_CHEST ? "ender" : null;
+        if (!Objects.equals(kind, chest.kind)) {
+            chest.kind = kind;
             changed = true;
         }
         if (seen.trial && !chest.trial) {
@@ -276,7 +370,7 @@ public final class ChestTracker {
                 changed = true;
             }
         } else if (chest.open || chest.readyAt > now) {
-            // The trial chest shows only its name: the countdown is over.
+            // No countdown (a bare chest, or only the trial chest's name): it is ready.
             chest.open = false;
             chest.readyAt = now;
             changed = true;
@@ -342,6 +436,32 @@ public final class ChestTracker {
         return arrows[Math.floorMod((int) Math.round(angle / 45.0), 8)];
     }
 
+    /** A blinking strip under the boss bar while a warden is within 10 blocks of the player. */
+    private static void renderWardenAlert(DrawContext context) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!active(client)) {
+            return;
+        }
+        double near = Double.MAX_VALUE;
+        for (Entity warden : WARDENS) {
+            if (!warden.isRemoved()) {
+                near = Math.min(near, client.player.distanceTo(warden));
+            }
+        }
+        if (near > DANGER) {
+            return;
+        }
+        String text = "⚠ ВАРДЕН РЯДОМ: " + Math.round(near) + "м ⚠";
+        int width = client.textRenderer.getWidth(text);
+        int left = (context.getScaledWindowWidth() - width) / 2;
+        int top = 24;
+        boolean flash = System.currentTimeMillis() / 250 % 2 == 0;
+        context.fill(left - 6, top - 4, left + width + 6, top + 12, flash ? 0xF0D00000 : 0xC0300000);
+        context.drawStrokedRectangle(left - 6, top - 4, width + 12, 16, flash ? 0xFFFFFF00 : 0xFFFF3333);
+        context.drawTextWithShadow(client.textRenderer, Text.literal(text), left, top,
+                flash ? 0xFFFFFF00 : 0xFFFFFFFF);
+    }
+
     /** Boxes drawn on the screen over every known chest, so blocks never hide them. */
     private static void renderMarkers(DrawContext context, float tickProgress) {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -357,7 +477,7 @@ public final class ChestTracker {
             Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
             double away = distance(client, chest);
             // Behind the camera the projection would be mirrored.
-            if (away > VIEW_RANGE || !highlighted(chest) || centre.subtract(eye).dotProduct(look) <= 0.3) {
+            if (away > range() || !highlighted(chest) || centre.subtract(eye).dotProduct(look) <= 0.3) {
                 continue;
             }
             Vec3d point = client.gameRenderer.project(centre);
@@ -432,7 +552,7 @@ public final class ChestTracker {
         }
         List<ChestConfig.Chest> list = nearest(client, world);
         // Far from every chest the list is hidden; the chests stay remembered.
-        boolean away = list.isEmpty() ? !nearCity(client) : distance(client, list.get(0)) > VIEW_RANGE;
+        boolean away = list.isEmpty() ? !nearCity(client) : distance(client, list.get(0)) > range();
         if (away && !config.debug) {
             return;
         }

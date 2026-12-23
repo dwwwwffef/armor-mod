@@ -16,6 +16,8 @@ public final class ChestConfig {
     public boolean wardenParticles = true;
     public java.util.Set<String> anarchyServers = new java.util.HashSet<>();
     public boolean markers = true; // boxes visible through blocks
+    public int forgetRange = 500; // FORGET_NEVER = keep at any distance
+    public static final int FORGET_NEVER = 2000;
     public int listRows = 4;
     public int listScale = 70; // percent of the normal text size
     public int listX = 33; // percent of the screen
@@ -38,6 +40,7 @@ public final class ChestConfig {
         public int z;
         public long readyAt; // opening time, or closing time when open
         public boolean open;
+        public long seenAt; // last time the chest was seen, wall clock
         public String kind; // "barrel", "ender" or null for a plain chest
         public boolean trial; // "Сундук испытаний", needs a key
     }
