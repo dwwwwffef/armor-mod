@@ -52,8 +52,6 @@ public final class ChestTracker {
     /** Scans (two per second) without a hologram before a chest counts as ready. */
     private static final int BARE_SCANS = 4;
     private static Map<BlockPos, Integer> bare = new HashMap<>();
-    private static String lastAnarchy;
-    private static long unknownSince;
     private static int ticks;
     private static boolean changed;
     private static int labels;
@@ -117,9 +115,6 @@ public final class ChestTracker {
             changed |= ChestConfig.get().chests.removeIf(c ->
                     now - c.seenAt > (c.trial || "ender".equals(c.kind) ? KEEP_TRIAL : KEEP_PLAIN));
         }
-        if (client.world == null) {
-            lastAnarchy = null;
-        }
         if (!active(client)) {
             return;
         }
@@ -136,7 +131,6 @@ public final class ChestTracker {
             findWardens(client);
         }
         ChestConfig config = ChestConfig.get();
-        forgetOnEntry(client);
         String world = worldKey(client);
         if (ticks % 10 == 0 && !world.endsWith(UNKNOWN)) {
             scan(client, world);
@@ -202,29 +196,6 @@ public final class ChestTracker {
     private static boolean lootable(ChestConfig.Chest chest) {
         boolean over = chest.readyAt <= System.currentTimeMillis();
         return chest.open ? !over : over;
-    }
-
-    /** Entering an anarchy starts with a clean list for it; other anarchies are kept. */
-    private static void forgetOnEntry(MinecraftClient client) {
-        String number = anarchy(client);
-        long now = System.currentTimeMillis();
-        if (number == null) {
-            // A short gap is only the sidebar reloading; a long one means the hub.
-            if (unknownSince == 0) {
-                unknownSince = now;
-            } else if (now - unknownSince > 10_000L) {
-                lastAnarchy = null;
-            }
-            return;
-        }
-        unknownSince = 0;
-        String server = client.getCurrentServerEntry() == null ? "local" : client.getCurrentServerEntry().address;
-        String entry = server + "#" + number;
-        if (!entry.equals(lastAnarchy)) {
-            lastAnarchy = entry;
-            changed |= ChestConfig.get().chests.removeIf(
-                    c -> c.world.startsWith(server + "|") && c.world.endsWith("#" + number));
-        }
     }
 
     private static double range() {

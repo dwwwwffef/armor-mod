@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "warden_chests",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "name": "Warden Chests",
   "description": "Remembers chests with timers in the Warden city. Press J for settings.",
   "license": "All-Rights-Reserved",
