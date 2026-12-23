@@ -16,6 +16,7 @@ jobs:
         run: |
           gradle build --no-daemon
           gradle -p warden-chests build --no-daemon
+          gradle -p pvp-helper build --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: mod-jar
@@ -24,3 +25,7 @@ jobs:
         with:
           name: sunduki-jar
           path: warden-chests/build/libs/*.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pvp-jar
+          path: pvp-helper/build/libs/*.jar

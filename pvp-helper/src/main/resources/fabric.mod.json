@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "pvp_helper",
+  "version": "1.0.0",
+  "name": "PvP Helper",
+  "description": "Advises when to heal. Never uses anything by itself. Press H for settings.",
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": { "client": ["pvphelper.PvpHelperClient"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "~1.21.11", "java": ">=21", "fabric-api": "*" }
+}
