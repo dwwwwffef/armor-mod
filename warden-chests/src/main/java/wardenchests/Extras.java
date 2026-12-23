@@ -1,0 +1,124 @@
+package wardenchests;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.entity.Entity;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
+
+/** Reminders about trial chests of all anarchies, the 3D warden and the route. */
+final class Extras {
+    private static final long SHOWN_FOR = 8000L;
+    private static final Map<String, Long> REMINDED = new HashMap<>();
+    private static final List<ChestConfig.Chest> BANNERS = new ArrayList<>();
+    private static long bannerUntil;
+
+    private Extras() {
+    }
+
+    /** A minute or less before a trial chest of any anarchy opens: a banner and a sound, once. */
+    static void remind(MinecraftClient client) {
+        ChestConfig config = ChestConfig.get();
+        long now = System.currentTimeMillis();
+        for (ChestConfig.Chest chest : config.chests) {
+            boolean ominous = "ender".equals(chest.kind);
+            boolean wanted = ominous ? config.remindOminous : chest.trial && config.remindKey;
+            long left = chest.readyAt - now;
+            if (!wanted || chest.open || left <= 0 || left > 60_000L) {
+                continue;
+            }
+            String key = chest.world + "@" + ChestConfig.spot(chest.x, chest.y, chest.z);
+            Long before = REMINDED.put(key, chest.readyAt);
+            if (before == null || Math.abs(before - chest.readyAt) > 10_000L) {
+                if (now > bannerUntil) {
+                    BANNERS.clear();
+                }
+                BANNERS.add(chest);
+                bannerUntil = now + SHOWN_FOR;
+                client.player.playSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0F, 0.6F);
+            }
+        }
+    }
+
+    static void renderReminders(DrawContext context) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (System.currentTimeMillis() > bannerUntil) {
+            return;
+        }
+        int y = 44; // below the warden warning
+        for (ChestConfig.Chest chest : BANNERS.subList(Math.max(0, BANNERS.size() - 3), BANNERS.size())) {
+            int at = chest.world.lastIndexOf('#');
+            String text = (at < 0 ? "" : "Ан-" + chest.world.substring(at + 1) + ": ")
+                    + ("ender".equals(chest.kind) ? "зловещий" : "испытание") + " " + ChestTracker.status(chest);
+            int width = client.textRenderer.getWidth(text);
+            int x = (context.getScaledWindowWidth() - width) / 2;
+            context.fill(x - 4, y - 3, x + width + 4, y + 11, 0xC0101418);
+            context.drawTextWithShadow(client.textRenderer, Text.literal(text), x, y, ChestTracker.kindColor(chest));
+            y += 15;
+        }
+    }
+
+    static void renderWardens(DrawContext context, float tickProgress, List<Entity> wardens) {
+        if (!ChestConfig.get().warden3d) {
+            return;
+        }
+        MinecraftClient client = MinecraftClient.getInstance();
+        Draw3d draw = new Draw3d(context, tickProgress);
+        Entity nearest = null;
+        for (Entity warden : wardens) {
+            if (warden.isRemoved()) {
+                continue;
+            }
+            Vec3d moved = warden.getLerpedPos(tickProgress)
+                    .subtract(warden.getX(), warden.getY(), warden.getZ());
+            Box box = warden.getBoundingBox().offset(moved);
+            double[] bounds = draw.box(new Vec3d(box.minX, box.minY, box.minZ),
+                    new Vec3d(box.maxX, box.maxY, box.maxZ), 2, 0xFFFF2020);
+            if (bounds != null) {
+                context.drawCenteredTextWithShadow(client.textRenderer,
+                        Text.literal("ВАРДЕН " + Math.round(client.player.distanceTo(warden)) + "м"),
+                        (int) ((bounds[0] + bounds[2]) / 2), (int) bounds[1] - 11, 0xFFFF5555);
+            }
+            if (nearest == null || client.player.distanceTo(warden) < client.player.distanceTo(nearest)) {
+                nearest = warden;
+            }
+        }
+        if (nearest != null) {
+            Draw3d.arrow(context, nearest.getLerpedPos(tickProgress), 46, 0xFFFF3333,
+                    Math.round(client.player.distanceTo(nearest)) + "м");
+        }
+    }
+
+    static void renderRoute(DrawContext context, float tickProgress) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        String world = ChestTracker.worldKey(client);
+        List<ChestConfig.Chest> route = Route.current();
+        if (!ChestConfig.get().route || route.isEmpty() || !route.get(0).world.equals(world)
+                || ChestTracker.distance(client, route.get(0)) > ChestTracker.range()) {
+            return;
+        }
+        Draw3d draw = new Draw3d(context, tickProgress);
+        Vec3d from = client.player.getLerpedPos(tickProgress).add(0.0, 0.2, 0.0);
+        // Five legs are enough to see where to go without filling the screen with lines.
+        for (int i = 0; i < Math.min(5, route.size()); i++) {
+            ChestConfig.Chest chest = route.get(i);
+            Vec3d to = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
+            draw.segment(from, to, i == 0 ? 2 : 1, i == 0 ? 0xFF00E5FF : 0x8000E5FF);
+            double[] p = draw.screen(to);
+            if (p != null) {
+                context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("№" + (i + 1)),
+                        (int) p[0], (int) p[1] - 4, 0xFF00E5FF);
+            }
+            from = to;
+        }
+        ChestConfig.Chest next = route.get(0);
+        Draw3d.arrow(context, new Vec3d(next.x + 0.5, next.y, next.z + 0.5), 30, 0xFF00E5FF,
+                "№1 " + ChestTracker.status(next) + " " + Math.round(ChestTracker.distance(client, next)) + "м");
+    }
+}

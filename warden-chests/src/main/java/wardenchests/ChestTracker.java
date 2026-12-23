@@ -44,7 +44,7 @@ import net.minecraft.util.math.Vec3d;
 public final class ChestTracker {
     private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})(?!\\d)");
     /** A chest this close to a warden is marked red. */
-    private static final double DANGER = 10.0;
+    static final double DANGER = 10.0;
     private static final List<Entity> WARDENS = new ArrayList<>();
     /** A chest not seen for this long is forgotten; trial chests are kept longer. */
     private static final long KEEP_PLAIN = 20 * 60_000L;
@@ -70,7 +70,14 @@ public final class ChestTracker {
         ClientTickEvents.END_CLIENT_TICK.register(ChestTracker::tick);
         HudElementRegistry.addLast(Identifier.of(WardenChestsClient.MOD_ID, "warden_chests"),
                 (context, tickCounter) -> {
-                    renderMarkers(context, tickCounter.getTickProgress(false));
+                    MinecraftClient client = MinecraftClient.getInstance();
+                    float progress = tickCounter.getTickProgress(false);
+                    renderMarkers(context, progress);
+                    if (active(client) && System.currentTimeMillis() >= settledAt) {
+                        Extras.renderRoute(context, progress);
+                        Extras.renderWardens(context, progress, WARDENS);
+                        Extras.renderReminders(context);
+                    }
                     render(context);
                     renderWardenAlert(context);
                 });
@@ -153,6 +160,12 @@ public final class ChestTracker {
             ChestConfig.save();
             changed = false;
         }
+        if (ticks % 20 == 0) {
+            Extras.remind(client);
+            if (config.route && !world.endsWith(UNKNOWN)) {
+                Route.update(client, nearest(client, world));
+            }
+        }
         if (config.wardenParticles && ticks % 5 == 0) {
             for (ChestConfig.Chest chest : nearest(client, world)) {
                 boolean danger = wardenDistance(chest) <= DANGER;
@@ -192,7 +205,7 @@ public final class ChestTracker {
     }
 
     /** Distance from the chest to the closest visible warden. */
-    private static double wardenDistance(ChestConfig.Chest chest) {
+    static double wardenDistance(ChestConfig.Chest chest) {
         double best = Double.MAX_VALUE;
         for (Entity warden : WARDENS) {
             double dx = chest.x + 0.5 - warden.getX();
@@ -204,12 +217,12 @@ public final class ChestTracker {
     }
 
     /** Open right now, or the countdown to opening has run out. */
-    private static boolean lootable(ChestConfig.Chest chest) {
+    static boolean lootable(ChestConfig.Chest chest) {
         boolean over = chest.readyAt <= System.currentTimeMillis();
         return chest.open ? !over : over;
     }
 
-    private static double range() {
+    static double range() {
         int range = ChestConfig.get().forgetRange;
         return range >= ChestConfig.FORGET_NEVER ? Double.MAX_VALUE : range;
     }
@@ -426,7 +439,7 @@ public final class ChestTracker {
         return list;
     }
 
-    private static double distance(MinecraftClient client, ChestConfig.Chest chest) {
+    static double distance(MinecraftClient client, ChestConfig.Chest chest) {
         double dx = chest.x + 0.5 - client.player.getX();
         double dy = chest.y + 0.5 - client.player.getY();
         double dz = chest.z + 0.5 - client.player.getZ();
@@ -474,74 +487,29 @@ public final class ChestTracker {
         if (!active(client) || !ChestConfig.get().markers || System.currentTimeMillis() < settledAt) {
             return;
         }
-        ChestConfig config = ChestConfig.get();
-        Vec3d eye = client.player.getCameraPosVec(tickProgress);
-        Vec3d look = client.player.getRotationVec(tickProgress);
-        int screenWidth = context.getScaledWindowWidth();
-        int screenHeight = context.getScaledWindowHeight();
+        Draw3d draw = new Draw3d(context, tickProgress);
         for (ChestConfig.Chest chest : nearest(client, worldKey(client)).reversed()) {
-            Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
             double away = distance(client, chest);
             if (away > range() || !highlighted(chest)) {
                 continue;
             }
-            // The eight corners of the block on the screen; null for one behind the camera.
-            double[][] corners = new double[8][];
-            double minX = Double.MAX_VALUE;
-            double minY = Double.MAX_VALUE;
-            double maxX = -Double.MAX_VALUE;
-            double maxY = -Double.MAX_VALUE;
-            for (int i = 0; i < 8; i++) {
-                Vec3d corner = new Vec3d(chest.x + (i & 1), chest.y + (i >> 1 & 1), chest.z + (i >> 2 & 1));
-                // Behind the camera the projection would be mirrored.
-                if (corner.subtract(eye).dotProduct(look) <= 0.1) {
-                    continue;
-                }
-                Vec3d point = client.gameRenderer.project(corner);
-                double px = (point.x + 1.0) / 2.0 * screenWidth;
-                double py = (1.0 - point.y) / 2.0 * screenHeight;
-                corners[i] = new double[] {px, py};
-                minX = Math.min(minX, px);
-                minY = Math.min(minY, py);
-                maxX = Math.max(maxX, px);
-                maxY = Math.max(maxY, py);
-            }
-            if (maxX < 0 || minX > screenWidth || maxY < 0 || minY > screenHeight) {
+            int color = wardenDistance(chest) <= DANGER ? 0xFFFF2020 : kindColor(chest);
+            double[] bounds = draw.box(new Vec3d(chest.x, chest.y, chest.z),
+                    new Vec3d(chest.x + 1, chest.y + 1, chest.z + 1), lootable(chest) ? 2 : 1, color);
+            if (bounds == null) {
                 continue;
             }
-            boolean danger = wardenDistance(chest) <= DANGER;
-            int color = danger ? 0xFFFF2020 : kindColor(chest);
-            int thickness = lootable(chest) ? 2 : 1;
-            for (int i = 0; i < 8; i++) {
-                // An edge joins two corners that differ along exactly one axis.
-                for (int axis = 1; axis <= 4; axis <<= 1) {
-                    if ((i & axis) == 0 && corners[i] != null && corners[i | axis] != null) {
-                        line(context, corners[i], corners[i | axis], thickness, color);
-                    }
-                }
-            }
+            int x = (int) Math.round((bounds[0] + bounds[2]) / 2.0);
             // From far away the cube is only a few pixels, so add a dot that can be noticed.
-            if (maxX - minX < 8) {
-                int x = (int) Math.round((minX + maxX) / 2.0);
-                int y = (int) Math.round((minY + maxY) / 2.0);
+            if (bounds[2] - bounds[0] < 8) {
+                int y = (int) Math.round((bounds[1] + bounds[3]) / 2.0);
                 context.fill(x - 3, y - 3, x + 3, y + 3, color);
             }
             context.drawCenteredTextWithShadow(client.textRenderer,
                     Text.literal(status(chest) + " " + Math.round(away) + "м"
                             + ("ender".equals(chest.kind) ? " · зловещий ключ" : chest.trial ? " · ключ" : "")),
-                    (int) Math.round((minX + maxX) / 2.0), (int) Math.round(minY) - 11, color);
+                    x, (int) Math.round(bounds[1]) - 11, color);
         }
-    }
-
-    private static void line(DrawContext context, double[] from, double[] to, int thickness, int color) {
-        double dx = to[0] - from[0];
-        double dy = to[1] - from[1];
-        int length = (int) Math.min(4000, Math.ceil(Math.hypot(dx, dy)));
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate((float) from[0], (float) from[1]);
-        context.getMatrices().rotate((float) Math.atan2(dy, dx));
-        context.fill(0, -(thickness / 2), length, thickness - thickness / 2, color);
-        context.getMatrices().popMatrix();
     }
 
     /** Short state of a chest, shared by the list and the markers. */

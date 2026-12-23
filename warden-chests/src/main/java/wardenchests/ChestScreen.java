@@ -41,8 +41,9 @@ public final class ChestScreen extends Screen {
         addDrawableChild(new RangeSlider(left, 211, 256));
         halfToggle(left, 169, "Обычный ключ", () -> c.showKeyTrials, () -> c.showKeyTrials = !c.showKeyTrials);
         halfToggle(left + 130, 169, "Зловещий ключ", () -> c.showOminous, () -> c.showOminous = !c.showOminous);
-        button(left, 190, 126, "§6Все испытания", () -> client.setScreen(new TrialScreen(this)));
-        button(left + 130, 190, 126, "Готово", this::close);
+        button(left, 190, 84, "§6Испытания", () -> client.setScreen(new TrialScreen(this)));
+        button(left + 86, 190, 84, "§bМаршрут…", () -> client.setScreen(new ExtraScreen(this)));
+        button(left + 172, 190, 84, "Готово", this::close);
     }
 
     private void halfToggle(int x, int y, String label, BooleanSupplier state, Runnable flip) {

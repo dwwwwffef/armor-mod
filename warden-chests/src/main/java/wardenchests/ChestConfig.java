@@ -20,6 +20,10 @@ public final class ChestConfig {
     public static final int FORGET_NEVER = 2000;
     public boolean showKeyTrials = true; // trial chests for the ordinary key
     public boolean showOminous = true;   // ender chests, for the ominous key
+    public boolean route = true;
+    public boolean warden3d = true;
+    public boolean remindKey = true;
+    public boolean remindOminous = true;
     public int listRows = 4;
     public int listScale = 70; // percent of the normal text size
     public int listX = 33; // percent of the screen
