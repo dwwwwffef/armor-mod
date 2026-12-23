@@ -399,8 +399,9 @@ public final class ChestTracker {
                 list.add(chest);
             }
         }
-        // Trial chests for the ordinary key come first, then everything else by distance.
-        list.sort(Comparator.<ChestConfig.Chest>comparingInt(c -> keyTrial(c) ? 0 : 1)
+        // A chest next to a warden is the most important (first in the list, drawn on top),
+        // then trial chests for the ordinary key, then everything else by distance.
+        list.sort(Comparator.<ChestConfig.Chest>comparingInt(c -> wardenDistance(c) <= DANGER ? 0 : keyTrial(c) ? 1 : 2)
                 .thenComparingDouble(c -> distance(client, c)));
         return list;
     }
