@@ -117,6 +117,14 @@ public final class ChestTracker {
             long now = System.currentTimeMillis();
             changed |= ChestConfig.get().chests.removeIf(c ->
                     now - c.seenAt > (c.trial || "ender".equals(c.kind) ? KEEP_TRIAL : KEEP_PLAIN));
+            // A trial chest is ready again as soon as its open period ends (it then reads
+            // "Сундук испытаний"), so there is no need to walk up to it to find that out.
+            for (ChestConfig.Chest chest : ChestConfig.get().chests) {
+                if (chest.open && chest.readyAt <= now && (chest.trial || "ender".equals(chest.kind))) {
+                    chest.open = false;
+                    changed = true;
+                }
+            }
         }
         if (!active(client)) {
             return;
@@ -460,7 +468,7 @@ public final class ChestTracker {
                 flash ? 0xFFFFFF00 : 0xFFFFFFFF);
     }
 
-    /** Boxes drawn on the screen over every known chest, so blocks never hide them. */
+    /** 3D wireframe boxes, drawn on the screen so that blocks never hide them. */
     private static void renderMarkers(DrawContext context, float tickProgress) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!active(client) || !ChestConfig.get().markers || System.currentTimeMillis() < settledAt) {
@@ -474,29 +482,66 @@ public final class ChestTracker {
         for (ChestConfig.Chest chest : nearest(client, worldKey(client)).reversed()) {
             Vec3d centre = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
             double away = distance(client, chest);
-            // Behind the camera the projection would be mirrored.
-            if (away > range() || !highlighted(chest) || centre.subtract(eye).dotProduct(look) <= 0.3) {
+            if (away > range() || !highlighted(chest)) {
                 continue;
             }
-            Vec3d point = client.gameRenderer.project(centre);
-            if (Math.abs(point.x) > 1.0 || Math.abs(point.y) > 1.0) {
+            // The eight corners of the block on the screen; null for one behind the camera.
+            double[][] corners = new double[8][];
+            double minX = Double.MAX_VALUE;
+            double minY = Double.MAX_VALUE;
+            double maxX = -Double.MAX_VALUE;
+            double maxY = -Double.MAX_VALUE;
+            for (int i = 0; i < 8; i++) {
+                Vec3d corner = new Vec3d(chest.x + (i & 1), chest.y + (i >> 1 & 1), chest.z + (i >> 2 & 1));
+                // Behind the camera the projection would be mirrored.
+                if (corner.subtract(eye).dotProduct(look) <= 0.1) {
+                    continue;
+                }
+                Vec3d point = client.gameRenderer.project(corner);
+                double px = (point.x + 1.0) / 2.0 * screenWidth;
+                double py = (1.0 - point.y) / 2.0 * screenHeight;
+                corners[i] = new double[] {px, py};
+                minX = Math.min(minX, px);
+                minY = Math.min(minY, py);
+                maxX = Math.max(maxX, px);
+                maxY = Math.max(maxY, py);
+            }
+            if (maxX < 0 || minX > screenWidth || maxY < 0 || minY > screenHeight) {
                 continue;
             }
-            int x = (int) Math.round((point.x + 1.0) / 2.0 * screenWidth);
-            int y = (int) Math.round((1.0 - point.y) / 2.0 * screenHeight);
-            Vec3d top = client.gameRenderer.project(centre.add(0.0, 0.5, 0.0));
-            int topY = (int) Math.round((1.0 - top.y) / 2.0 * screenHeight);
-            int half = Math.max(4, Math.min(40, Math.abs(y - topY)));
             boolean danger = wardenDistance(chest) <= DANGER;
             int color = danger ? 0xFFFF2020 : kindColor(chest);
-            int fill = (color & 0x00FFFFFF) | (lootable(chest) ? 0x90000000 : 0x40000000);
-            context.fill(x - half, y - half, x + half, y + half, fill);
-            context.drawStrokedRectangle(x - half, y - half, half * 2, half * 2, color);
-            context.drawStrokedRectangle(x - half - 1, y - half - 1, half * 2 + 2, half * 2 + 2, color);
+            int thickness = lootable(chest) ? 2 : 1;
+            for (int i = 0; i < 8; i++) {
+                // An edge joins two corners that differ along exactly one axis.
+                for (int axis = 1; axis <= 4; axis <<= 1) {
+                    if ((i & axis) == 0 && corners[i] != null && corners[i | axis] != null) {
+                        line(context, corners[i], corners[i | axis], thickness, color);
+                    }
+                }
+            }
+            // From far away the cube is only a few pixels, so add a dot that can be noticed.
+            if (maxX - minX < 8) {
+                int x = (int) Math.round((minX + maxX) / 2.0);
+                int y = (int) Math.round((minY + maxY) / 2.0);
+                context.fill(x - 3, y - 3, x + 3, y + 3, color);
+            }
             context.drawCenteredTextWithShadow(client.textRenderer,
                     Text.literal(status(chest) + " " + Math.round(away) + "м"
-                            + ("ender".equals(chest.kind) ? " · зловещий ключ" : chest.trial ? " · ключ" : "")), x, y - half - 11, color);
+                            + ("ender".equals(chest.kind) ? " · зловещий ключ" : chest.trial ? " · ключ" : "")),
+                    (int) Math.round((minX + maxX) / 2.0), (int) Math.round(minY) - 11, color);
         }
+    }
+
+    private static void line(DrawContext context, double[] from, double[] to, int thickness, int color) {
+        double dx = to[0] - from[0];
+        double dy = to[1] - from[1];
+        int length = (int) Math.min(4000, Math.ceil(Math.hypot(dx, dy)));
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate((float) from[0], (float) from[1]);
+        context.getMatrices().rotate((float) Math.atan2(dy, dx));
+        context.fill(0, -(thickness / 2), length, thickness - thickness / 2, color);
+        context.getMatrices().popMatrix();
     }
 
     /** Short state of a chest, shared by the list and the markers. */
