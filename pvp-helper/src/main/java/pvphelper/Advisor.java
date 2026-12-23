@@ -13,6 +13,7 @@ import net.minecraft.component.type.ConsumableComponent;
 import net.minecraft.component.type.FoodComponent;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.effect.StatusEffect;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
@@ -20,6 +21,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.item.consume.ApplyEffectsConsumeEffect;
 import net.minecraft.item.consume.ConsumeEffect;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Arm;
 import net.minecraft.text.Text;
@@ -61,6 +63,13 @@ final class Advisor {
     private static String advice = "";
     private static String second = "";
     private static Item pick; // what the advice is about
+    private static final long NOTICE = 4000L;
+    private static final List<RegistryEntry<StatusEffect>> BUFFS =
+            List.of(StatusEffects.STRENGTH, StatusEffects.SPEED, StatusEffects.RESISTANCE);
+    private static final String[] BUFF_NAMES = {"Сила", "Скорость", "Сопротивление"};
+    private static final int[] BUFF_LEFT = new int[3]; // seconds on the previous tick, 0 = not active
+    private static final String[] NOTICES = new String[3];
+    private static final long[] NOTICE_UNTIL = new long[3];
     /** When the game started showing a cooldown, per kind; 0 = none. */
     private static final long[] COOLING_SINCE = new long[4];
     private static final boolean[] WAS_COOLING = new boolean[4];
@@ -169,6 +178,7 @@ final class Advisor {
             lastHealth = -1;
             held = null;
         }
+        buffs(player, now, fresh);
         float health = player.getHealth() + player.getAbsorptionAmount();
         if (lastHealth >= 0 && health < lastHealth - 0.01F) {
             HITS.addLast(new Hit(now, lastHealth - health));
@@ -179,6 +189,40 @@ final class Advisor {
         }
         scan(client, player, now, fresh);
         decide(player, health, now);
+    }
+
+    /** A notice and a sound ten seconds before strength, speed or resistance ends, and when it does. */
+    private static void buffs(PlayerEntity player, long now, boolean fresh) {
+        for (int i = 0; i < BUFFS.size(); i++) {
+            StatusEffectInstance effect = player.getStatusEffect(BUFFS.get(i));
+            int left = effect == null ? 0
+                    : effect.isInfinite() || effect.isAmbient() ? Integer.MAX_VALUE // beacons renew theirs
+                    : Math.max(1, effect.getDuration() / 20);
+            int before = fresh ? 0 : BUFF_LEFT[i];
+            BUFF_LEFT[i] = left;
+            if (fresh || !player.isAlive()) {
+                NOTICE_UNTIL[i] = 0;
+                continue;
+            }
+            String text = null;
+            if (before > 0 && left == 0) {
+                text = BUFF_NAMES[i] + ": ЗАКОНЧИЛАСЬ";
+            } else if (left > 0 && left <= 10 && (before > 10 || before == 0)) {
+                text = BUFF_NAMES[i] + ": осталось " + left + "с";
+            } else if (left > 10) {
+                NOTICE_UNTIL[i] = 0; // renewed
+            }
+            if (text != null) {
+                if (i == 2) {
+                    text = text.replace("ЗАКОНЧИЛАСЬ", "ЗАКОНЧИЛОСЬ");
+                }
+                NOTICES[i] = text;
+                NOTICE_UNTIL[i] = now + NOTICE;
+                if (Config.get().enabled && Config.get().sound) {
+                    player.playSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0F, 0.8F);
+                }
+            }
+        }
     }
 
     /** Lists the healing items and starts a cooldown when one of those in hand gets used up. */
@@ -396,6 +440,16 @@ final class Advisor {
             int width = client.textRenderer.getWidth(second);
             line(context, client, second, (context.getScaledWindowWidth() - width) / 2,
                     context.getScaledWindowHeight() / 2 + 38, 0xFFFFFFFF);
+        }
+        int noticeY = 58;
+        for (int i = 0; i < NOTICES.length; i++) {
+            if (now < NOTICE_UNTIL[i]) {
+                int width = client.textRenderer.getWidth(NOTICES[i]);
+                int cx = (context.getScaledWindowWidth() - width) / 2;
+                context.fill(cx - 5, noticeY - 4, cx + width + 5, noticeY + 12, 0xD0B36B00);
+                context.drawTextWithShadow(client.textRenderer, Text.literal(NOTICES[i]), cx, noticeY, 0xFFFFFFFF);
+                noticeY += 18;
+            }
         }
         if (pick != null && pick.slot() >= 0) {
             highlight(context, player, pick.slot(), now);
