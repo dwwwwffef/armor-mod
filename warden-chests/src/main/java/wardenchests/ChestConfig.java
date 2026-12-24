@@ -51,6 +51,10 @@ public final class ChestConfig {
     /** The farthest distance at which each place's hologram has appeared. */
     public java.util.Map<String, Double> loadRange = new java.util.HashMap<>();
 
+    public boolean autoLoot = true;
+    public int lootDelay = 100; // milliseconds between two stacks
+    public java.util.Map<String, String> valuables = new java.util.LinkedHashMap<>(); // key to name
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }

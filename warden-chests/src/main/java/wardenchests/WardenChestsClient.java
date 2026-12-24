@@ -15,6 +15,7 @@ public final class WardenChestsClient implements ClientModInitializer {
     public void onInitializeClient() {
         ChestConfig.load();
         ChestTracker.register();
+        Loot.register();
         KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.warden_chests.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, category));
