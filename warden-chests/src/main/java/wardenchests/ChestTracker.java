@@ -162,6 +162,7 @@ public final class ChestTracker {
             SIGHTINGS.clear();
             bare.clear();
             labelledBefore.clear();
+            WALK_UP.clear();
         }
         if (System.currentTimeMillis() < settledAt) {
             return;
@@ -195,7 +196,13 @@ public final class ChestTracker {
                 double stopAt = next.chest() == null
                         ? reach(next.pos(), next.kind().equals("trial") || next.kind().equals("ender")) : 0;
                 // Already that close and still nothing read: walk all the way up.
-                if (client.player.getEyePos().distanceTo(next.centre()) <= stopAt) {
+                // For good: otherwise stepping back out of range would send the player here again.
+                if (stopAt > 0 && client.player.getEyePos().distanceTo(next.centre()) <= stopAt) {
+                    WALK_UP.add(next.pos());
+                    String place = ChestConfig.spot(next.pos().getX(), next.pos().getY(), next.pos().getZ());
+                    changed |= ChestConfig.get().loadRange.remove(place) != null;
+                }
+                if (WALK_UP.contains(next.pos())) {
                     stopAt = 0;
                 }
                 PathFinder.tick(client, next.pos(), stopAt,
@@ -335,8 +342,11 @@ public final class ChestTracker {
         Double seen = ChestConfig.get().loadRange.get(ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ()));
         // Holograms load from about 8 blocks, on trial chests only from 3-4.
         double usual = trial ? 3.0 : 6.0;
-        return seen == null ? usual : Math.max(usual, seen - 1.0);
+        return seen == null ? usual : Math.max(usual, Math.min(9.0, seen - 1.0));
     }
+
+    /** Chests whose timer did not show from afar. */
+    private static final java.util.Set<BlockPos> WALK_UP = new java.util.HashSet<>();
 
     private static boolean isTrialSpot(BlockPos pos) {
         return ChestConfig.get().trialSpots.contains(ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ()));

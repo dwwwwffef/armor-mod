@@ -212,6 +212,24 @@ final class Route {
 
         List<Target> result = new ArrayList<>();
         Vec3d from = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
+        // Stay with the chosen chest until it is done, unless a warden comes or a ready one is right here.
+        Vec3d me = from;
+        boolean readyHere = left.stream().anyMatch(t -> t.chest() != null && ChestTracker.lootable(t.chest())
+                && !t.pos().equals(previous) && me.distanceTo(t.centre()) <= 8);
+        Target locked = readyHere ? null : left.stream()
+                .filter(t -> t.pos().equals(previous) && !dangerous(t.centre())
+                        && value(t, me.distanceTo(t.centre()) / SPEED, now) > 0)
+                .findFirst().orElse(null);
+        if (locked != null) {
+            left.remove(locked);
+            result.add(locked);
+            from = locked.centre();
+            if (locked.kind().equals("trial") && --trialLeft == 0) {
+                left.removeIf(t -> t.kind().equals("trial"));
+            } else if (locked.kind().equals("ender") && --ominousLeft == 0) {
+                left.removeIf(t -> t.kind().equals("ender"));
+            }
+        }
         while (result.size() < LENGTH && !left.isEmpty()) {
             Target best = null;
             double bestScore = 0;

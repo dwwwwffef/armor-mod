@@ -80,7 +80,7 @@ final class PathFinder {
         }
         if (open == null) {
             boolean fresh = !otherReach && chest.equals(pathGoal) && world == pathWorld
-                    && System.currentTimeMillis() - finished < REFRESH && onPath(client);
+                    && (complete || System.currentTimeMillis() - finished < REFRESH) && onPath(client);
             // A warden has walked onto the path: find another one.
             boolean blocked = chest.equals(pathGoal) && System.currentTimeMillis() - finished > 1000
                     && path.stream().anyMatch(q -> nearestWarden(q, wardens) < WARDEN_BLOCKED);
