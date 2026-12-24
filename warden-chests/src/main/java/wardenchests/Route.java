@@ -16,7 +16,7 @@ import net.minecraft.util.math.Vec3d;
 
 /**
  * Where to go: first past every known chest place to load its timer, then round the groups
- * with the most chests that are ready or about to be. Recomputed twice a second.
+ * with the most chests that are ready or about to be. Recomputed once a second.
  */
 final class Route {
     private static final double SPEED = 5.0; // blocks per second
@@ -114,7 +114,7 @@ final class Route {
                     : ChestTracker.lootable(chest) && away <= 3.5;
             if (!done) {
                 NEAR.remove(key);
-            } else if (NEAR.merge(key, 1, Integer::sum) >= (chest == null ? 8 : 3)) {
+            } else if (NEAR.merge(key, 1, Integer::sum) >= (chest == null ? 4 : 2)) {
                 SKIP.put(key, now + (chest == null ? 10 : 5) * 60_000L);
                 NEAR.remove(key);
             }
