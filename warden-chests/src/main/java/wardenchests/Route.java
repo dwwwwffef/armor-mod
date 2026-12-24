@@ -53,6 +53,10 @@ final class Route {
 
     static String summary() {
         String keys = ChestConfig.get().useKeys ? " · ключи " + trialKeys + ", зловещие " + ominousKeys : "";
+        ChestConfig c = ChestConfig.get();
+        if (trialKeys > 0 && !c.showKeyTrials || ominousKeys > 0 && !c.showOminous) {
+            keys += " · ИСПЫТАНИЯ ВЫКЛЮЧЕНЫ в J";
+        }
         if (route.isEmpty()) {
             return "Маршрут: сейчас идти некуда" + keys;
         }
@@ -73,7 +77,7 @@ final class Route {
             boolean key = name.contains("ключ");
             if (stack.isOf(Items.OMINOUS_TRIAL_KEY) || key && name.contains("злове")) {
                 ominousKeys += stack.getCount();
-            } else if (stack.isOf(Items.TRIAL_KEY) || key && name.contains("испытан")) {
+            } else if (stack.isOf(Items.TRIAL_KEY) || key && (name.contains("испытан") || name.contains("trial") || name.contains("триал"))) {
                 trialKeys += stack.getCount();
             }
         }
@@ -110,8 +114,10 @@ final class Route {
             String key = world + "@" + spot.getKey();
             double away = Math.sqrt(pos.getSquaredDistance(client.player.getBlockPos()));
             // Standing next to a ready chest, or to a place that gives nothing to read, is enough.
-            boolean done = chest == null ? away <= ("plain".equals(kind) || "barrel".equals(kind) ? 4 : 2.5)
-                    : ChestTracker.lootable(chest) && away <= 3.5;
+            // A chest on another floor is not "next to" the player.
+            boolean level = Math.abs(pos.getY() - client.player.getBlockPos().getY()) <= 2;
+            boolean done = level && (chest == null ? away <= ("plain".equals(kind) || "barrel".equals(kind) ? 4 : 2.5)
+                    : ChestTracker.lootable(chest) && away <= 3.5);
             if (!done) {
                 NEAR.remove(key);
             } else if (NEAR.merge(key, 1, Integer::sum) >= (chest == null ? 4 : 2)) {
@@ -135,7 +141,9 @@ final class Route {
         }
         ChestConfig.Chest chest = t.chest();
         if (chest == null) {
-            return scouting ? weight : weight * 0.25;
+            // With a key in the pocket an unexplored trial chest is worth going to at once.
+            boolean keyed = "trial".equals(t.kind()) && trialKeys > 0 || "ender".equals(t.kind()) && ominousKeys > 0;
+            return scouting || keyed ? weight : weight * 0.25;
         }
         double left = (chest.readyAt - now) / 1000.0;
         if (chest.open) {

@@ -7,28 +7,30 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import net.minecraft.block.BlockState;
-import net.minecraft.block.DoorBlock;
-import net.minecraft.block.FenceGateBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.World;
 
 /**
- * A walking path to the next chest of the route, going round walls (A* over the loaded blocks).
+ * A walking path to the next chest of the route, going round walls and wardens (A* over the
+ * loaded blocks, with the real heights of slabs and other partial blocks).
  * The search is spread over several ticks so the game does not stutter.
  */
 final class PathFinder {
     private static final long BUDGET = 1_500_000L; // nanoseconds of each tick spent searching
-    private static final int LIMIT = 15_000;
+    private static final int LIMIT = 30_000;
     private static final long REFRESH = 10_000L;
     /** What has already been looked up in this search; blocks are read many times otherwise. */
-    private static final Map<BlockPos, Boolean> PASSABLE = new HashMap<>();
-    private static final Map<BlockPos, Boolean> STANDABLE = new HashMap<>();
+    /** Height a player would stand at in each block, NaN where standing is impossible. */
+    private static final Map<BlockPos, Double> FLOORS = new HashMap<>();
+    private static final double WARDEN_BLOCKED = 5.0;
+    private static boolean wardenOnTheWay;
 
     private record Node(BlockPos pos, double cost, double estimate) {
     }
@@ -71,7 +73,10 @@ final class PathFinder {
         if (open == null) {
             boolean fresh = !otherReach && chest.equals(pathGoal) && world == pathWorld
                     && System.currentTimeMillis() - finished < REFRESH && onPath(client);
-            if (!fresh) {
+            // A warden has walked onto the path: find another one.
+            boolean blocked = chest.equals(pathGoal) && System.currentTimeMillis() - finished > 1000
+                    && path.stream().anyMatch(q -> nearestWarden(q, wardens) < WARDEN_BLOCKED);
+            if (!fresh || blocked) {
                 start(client, chest);
             }
         }
@@ -88,8 +93,9 @@ final class PathFinder {
     private static void start(MinecraftClient client, BlockPos chest) {
         World world = client.world;
         // The half block covers standing on slabs; going down covers being in mid-jump.
-        BlockPos from = BlockPos.ofFloored(client.player.getX(), client.player.getY() + 0.6, client.player.getZ());
-        for (int i = 0; i < 3 && !standable(world, from); i++) {
+        BlockPos from = BlockPos.ofFloored(client.player.getX(), client.player.getY() + 0.2, client.player.getZ());
+        FLOORS.clear();
+        for (int i = 0; i < 3 && Double.isNaN(floor(world, from)); i++) {
             from = from.down();
         }
         if (world != pathWorld) {
@@ -97,8 +103,8 @@ final class PathFinder {
             pathGoal = null;
         }
         pathWorld = world;
-        PASSABLE.clear();
-        STANDABLE.clear();
+        FLOORS.clear();
+        wardenOnTheWay = false;
         goal = chest;
         open = new PriorityQueue<>((a, b) -> Double.compare(a.estimate(), b.estimate()));
         costs = new HashMap<>();
@@ -110,8 +116,12 @@ final class PathFinder {
         open.add(new Node(from, 0.0, away(from)));
     }
 
+    /** Height counts double: a spot right under the chest is not near it. */
     private static double away(BlockPos pos) {
-        return Math.sqrt(pos.getSquaredDistance(goal));
+        double dx = pos.getX() - goal.getX();
+        double dy = (pos.getY() - goal.getY()) * 2.0;
+        double dz = pos.getZ() - goal.getZ();
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     private static boolean reached(BlockPos pos) {
@@ -119,7 +129,7 @@ final class PathFinder {
         int dz = Math.abs(pos.getZ() - goal.getZ());
         int dy = pos.getY() - goal.getY();
         // Within sight of the hologram, with eyes 1.6 above the floor.
-        if (stopAt > 0 && Vec3d.ofCenter(goal).distanceTo(new Vec3d(pos.getX() + 0.5, pos.getY() + 1.6,
+        if (stopAt > 0 && Math.abs(dy) <= 2 && Vec3d.ofCenter(goal).distanceTo(new Vec3d(pos.getX() + 0.5, pos.getY() + 1.6,
                 pos.getZ() + 0.5)) <= stopAt) {
             return true;
         }
@@ -147,17 +157,21 @@ final class PathFinder {
                 closestAway = away(pos);
                 closest = pos;
             }
+            double height = floor(world, pos);
+            if (Double.isNaN(height)) {
+                height = pos.getY(); // the start, when the player is in the air
+            }
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     if (dx != 0 || dz != 0) {
-                        step(world, node, dx, dz, wardens);
+                        step(world, node, height, dx, dz, wardens);
                     }
                 }
             }
             // Ladders, vines and water let you move straight up and down.
             if (liquidOrLadder(world, pos)) {
                 for (BlockPos next : new BlockPos[] {pos.up(), pos.down()}) {
-                    if (standable(world, next)) {
+                    if (!Double.isNaN(floor(world, next))) {
                         add(node, next, 1.5, wardens);
                     }
                 }
@@ -165,41 +179,57 @@ final class PathFinder {
         }
     }
 
-    private static void step(World world, Node node, int dx, int dz, List<Vec3d> wardens) {
+    private static void step(World world, Node node, double height, int dx, int dz, List<Vec3d> wardens) {
         BlockPos pos = node.pos();
         BlockPos side = pos.add(dx, 0, dz);
+        double x = pos.getX() + 0.5;
+        double z = pos.getZ() + 0.5;
         if (dx != 0 && dz != 0) {
             // Diagonally only on the level and without cutting a corner.
-            if (standable(world, side) && clear(world, pos.add(dx, 0, 0)) && clear(world, pos.add(0, 0, dz))) {
+            double there = floor(world, side);
+            if (Math.abs(there - height) <= 0.1 && free(world, x + dx, z, height, height + 1.8)
+                    && free(world, x, z + dz, height, height + 1.8)) {
                 add(node, side, 1.414, wardens);
             }
             return;
         }
-        if (standable(world, side)) {
-            add(node, side, 1.0, wardens);
-        } else if (standable(world, side.up()) && passable(world, pos.up(2))) {
-            add(node, side.up(), 1.6, wardens); // a jump
-        } else if (clear(world, side)) {
-            for (int drop = 1; drop <= 3; drop++) {
-                BlockPos below = side.down(drop);
-                if (standable(world, below)) {
-                    add(node, below, 1.0 + drop * 0.3, wardens);
-                    return;
-                }
-                if (!passable(world, below)) {
-                    return;
-                }
+        for (int dy = 1; dy >= -3; dy--) {
+            BlockPos next = side.up(dy);
+            double there = floor(world, next);
+            double rise = there - height;
+            if (Double.isNaN(there) || rise > 1.25 || rise < -3.5) {
+                continue;
             }
+            double top = Math.max(height, there);
+            // The edge between the two blocks must be open (closed doors, panes, trapdoors)...
+            if (!free(world, x + dx * 0.5, z + dz * 0.5, top, top + 1.8)) {
+                continue;
+            }
+            // ...with head room for a jump, or for falling down.
+            if (rise > 0.6 && !free(world, x, z, height, there + 1.8)
+                    || rise < -0.6 && !free(world, x + dx, z + dz, there, height + 1.8)) {
+                continue;
+            }
+            add(node, next, rise > 0.6 ? 1.6 : 1.0 + Math.max(0, -rise) * 0.3, wardens);
         }
     }
 
-    private static void add(Node from, BlockPos to, double price, List<Vec3d> wardens) {
+    private static double nearestWarden(BlockPos pos, List<Vec3d> wardens) {
+        double best = Double.MAX_VALUE;
         for (Vec3d warden : wardens) {
-            if (warden.squaredDistanceTo(Vec3d.ofCenter(to)) <= 14 * 14) {
-                price += 8.0; // go round a warden when there is another way
-                break;
-            }
+            best = Math.min(best, warden.distanceTo(Vec3d.ofCenter(pos)));
         }
+        return best;
+    }
+
+    private static void add(Node from, BlockPos to, double price, List<Vec3d> wardens) {
+        double warden = nearestWarden(to, wardens);
+        // Right by a warden there is no going, only getting away from it.
+        if (warden < WARDEN_BLOCKED && warden <= nearestWarden(from.pos(), wardens)) {
+            wardenOnTheWay = true;
+            return;
+        }
+        price += warden < 10 ? 30.0 : warden < 16 ? 6.0 : 0.0;
         double cost = from.cost() + price;
         Double known = costs.get(to);
         if (known == null || cost < known) {
@@ -222,8 +252,7 @@ final class PathFinder {
         open = null;
         costs = null;
         parents = null;
-        PASSABLE.clear();
-        STANDABLE.clear();
+        FLOORS.clear();
     }
 
     private static boolean liquidOrLadder(World world, BlockPos pos) {
@@ -231,50 +260,53 @@ final class PathFinder {
         return state.isIn(BlockTags.CLIMBABLE) || state.getFluidState().isIn(FluidTags.WATER);
     }
 
-    /** Nothing here stops a player (doors and gates can be opened). */
-    private static boolean passable(World world, BlockPos pos) {
-        Boolean known = PASSABLE.get(pos);
+    /** Whether a player's body fits there, between the two heights. */
+    private static boolean free(World world, double x, double z, double from, double to) {
+        for (VoxelShape shape : world.getBlockCollisions(null, new Box(x - 0.3, from + 0.01, z - 0.3,
+                x + 0.3, to, z + 0.3))) {
+            if (!shape.isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static double floor(World world, BlockPos pos) {
+        Double known = FLOORS.get(pos);
         if (known == null) {
-            known = readPassable(world, pos);
-            PASSABLE.put(pos.toImmutable(), known);
+            known = readFloor(world, pos);
+            FLOORS.put(pos.toImmutable(), known);
         }
         return known;
     }
 
-    private static boolean readPassable(World world, BlockPos pos) {
+    private static double readFloor(World world, BlockPos pos) {
         BlockState state = world.getBlockState(pos);
-        if (state.getFluidState().isIn(FluidTags.LAVA)) {
-            return false;
+        BlockState under = world.getBlockState(pos.down());
+        if (state.getFluidState().isIn(FluidTags.LAVA) || under.getFluidState().isIn(FluidTags.LAVA)) {
+            return Double.NaN;
         }
-        if (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof FenceGateBlock) {
-            return true;
+        VoxelShape inside = state.getCollisionShape(world, pos);
+        double height;
+        if (!inside.isEmpty() && inside.getMax(Direction.Axis.Y) <= 0.6) {
+            height = pos.getY() + inside.getMax(Direction.Axis.Y); // a slab, carpet or snow
+        } else {
+            VoxelShape below = under.getCollisionShape(world, pos.down());
+            double top = below.isEmpty() ? 0 : below.getMax(Direction.Axis.Y);
+            // Fences and walls are taller than a block and cannot be stood on by jumping.
+            if (top > 0.6 && top <= 1.0) {
+                height = pos.getY() - 1 + top;
+            } else if (liquidOrLadder(world, pos)) {
+                height = pos.getY();
+            } else {
+                return Double.NaN;
+            }
         }
-        VoxelShape shape = state.getCollisionShape(world, pos);
-        return shape.isEmpty() || shape.getMax(Direction.Axis.Y) <= 0.2;
+        return free(world, pos.getX() + 0.5, pos.getZ() + 0.5, height, height + 1.8) ? height : Double.NaN;
     }
 
-    private static boolean clear(World world, BlockPos pos) {
-        return passable(world, pos) && passable(world, pos.up());
-    }
-
-    private static boolean standable(World world, BlockPos pos) {
-        Boolean known = STANDABLE.get(pos);
-        if (known == null) {
-            known = readStandable(world, pos);
-            STANDABLE.put(pos.toImmutable(), known);
-        }
-        return known;
-    }
-
-    private static boolean readStandable(World world, BlockPos pos) {
-        if (!clear(world, pos)) {
-            return false;
-        }
-        if (liquidOrLadder(world, pos)) {
-            return true;
-        }
-        VoxelShape floor = world.getBlockState(pos.down()).getCollisionShape(world, pos.down());
-        // Fences and walls are taller than a block and cannot be stood on by jumping.
-        return !floor.isEmpty() && floor.getMax(Direction.Axis.Y) <= 1.0;
+    /** True when the last search had to keep off a warden. */
+    static boolean wardenOnTheWay() {
+        return wardenOnTheWay;
     }
 }

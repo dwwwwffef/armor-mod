@@ -126,9 +126,6 @@ final class Extras {
         Draw3d draw = new Draw3d(context, tickProgress);
         for (int i = 0; i < Math.min(6, route.size()); i++) {
             Vec3d at = route.get(i).centre();
-            if (i > 0) {
-                draw.segment(route.get(i - 1).centre(), at, 1, 0x7000E5FF);
-            }
             double[] p = draw.screen(at);
             if (p != null) {
                 context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("№" + (i + 1)),
@@ -148,14 +145,15 @@ final class Extras {
         for (int i = start + 1; i < Math.min(path.size(), start + 60); i++) {
             draw.segment(onFloor(path.get(i - 1)), onFloor(path.get(i)), 3, 0xFF00E5FF);
         }
-        if (path.isEmpty()) {
-            // Until the way round the walls is found, at least show the direction.
-            draw.segment(client.player.getLerpedPos(tickProgress).add(0.0, 0.2, 0.0), next.centre(), 2, 0xFF00E5FF);
-        }
         // The arrow leads along the path, a few blocks ahead, not straight through the walls.
         Vec3d target = path.isEmpty() ? next.centre()
                 : onFloor(path.get(Math.min(path.size() - 1, start + 4)));
-        String note = !path.isEmpty() && !PathFinder.complete() ? " (путь не до конца)" : "";
+        String note = path.isEmpty() ? " (ищу путь)" : PathFinder.complete() ? ""
+                : PathFinder.wardenOnTheWay() ? " (варден на пути)" : " (путь не до конца)";
+        int up = next.pos().getY() - client.player.getBlockPos().getY();
+        if (Math.abs(up) >= 3) {
+            note = (up > 0 ? " выше на " : " ниже на ") + Math.abs(up) + note;
+        }
         Draw3d.arrow(context, target, 30, 0xFF00E5FF, "№1 " + next.status() + " "
                 + Math.round(Math.sqrt(next.pos().getSquaredDistance(client.player.getBlockPos()))) + "м" + note);
     }
