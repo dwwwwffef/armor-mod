@@ -32,6 +32,7 @@ final class Loot {
     private static int chestWindow = -1;
     private static boolean windowInZone;
     private static long taken;
+    private static long opened;
     /** How often each slot has been tried: a full inventory must not mean clicking forever. */
     private static final Map<Integer, Integer> TRIES = new HashMap<>();
 
@@ -60,6 +61,7 @@ final class Loot {
                 chestWindow = window;
                 windowInZone = usedInZone;
                 TRIES.clear();
+                opened = System.currentTimeMillis();
             }
             if (window != chestWindow) {
                 return;
@@ -135,7 +137,8 @@ final class Loot {
         }
         long now = System.currentTimeMillis();
         // Ticks are 50 ms apart and never exactly on time, hence the small allowance.
-        if (now - taken < config.lootDelay - 10) {
+        int delay = Math.max(50, Math.min(1000, config.lootDelayMs));
+        if (now - taken < delay - 10) {
             return;
         }
         ScreenHandler handler = screen.getScreenHandler();
@@ -152,6 +155,12 @@ final class Loot {
                     client.player);
             taken = now;
             return;
+        }
+        // Items may arrive a moment after the window, so wait a little before closing it.
+        if (config.autoClose && !config.valuables.isEmpty() && now - Math.max(taken, opened) >= Math.max(600, delay)
+                && handler.slots.stream().noneMatch(s -> s.inventory != client.player.getInventory()
+                        && !s.getStack().isEmpty() && config.valuables.containsKey(key(s.getStack())))) {
+            client.player.closeHandledScreen();
         }
     }
 }

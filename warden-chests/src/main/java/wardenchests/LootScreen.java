@@ -6,7 +6,7 @@ import java.util.Map;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.gui.widget.SliderWidget;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
@@ -44,15 +44,11 @@ public final class LootScreen extends Screen {
             c.autoLoot = !c.autoLoot;
             b.setMessage(Loot.autoLabel());
         }).dimensions(left, 22, 100, 20).build());
-        TextFieldWidget delay = new TextFieldWidget(textRenderer, left + 180, 23, 50, 18, Text.literal("Задержка"));
-        delay.setMaxLength(5);
-        delay.setText(String.valueOf(c.lootDelay));
-        delay.setChangedListener(text -> {
-            if (text.matches("\\d{1,5}")) {
-                c.lootDelay = Math.max(50, Integer.parseInt(text));
-            }
-        });
-        addDrawableChild(delay);
+        addDrawableChild(ButtonWidget.builder(closeLabel(), b -> {
+            c.autoClose = !c.autoClose;
+            b.setMessage(closeLabel());
+        }).dimensions(left + 102, 22, 84, 20).build());
+        addDrawableChild(new DelaySlider(left + 188, 22, 92));
         List<Map.Entry<String, String>> items = items();
         for (int i = 0; i < perPage() && page * perPage() + i < items.size(); i++) {
             String key = items.get(page * perPage() + i).getKey();
@@ -81,6 +77,32 @@ public final class LootScreen extends Screen {
         button("Назад", left + 222, y, 58, this::close);
     }
 
+    private static Text closeLabel() {
+        return Text.literal("Закрывать: " + (ChestConfig.get().autoClose ? "§aда" : "§cнет"));
+    }
+
+    /** Delay between two stacks, 50 to 1000 ms in steps of 10. */
+    private static final class DelaySlider extends SliderWidget {
+        DelaySlider(int x, int y, int width) {
+            super(x, y, width, 20, Text.empty(), (ChestConfig.get().lootDelayMs - 50) / 950.0);
+            updateMessage();
+        }
+
+        private int delay() {
+            return 50 + (int) Math.round(value * 95) * 10;
+        }
+
+        @Override
+        protected void updateMessage() {
+            setMessage(Text.literal(delay() + " мс"));
+        }
+
+        @Override
+        protected void applyValue() {
+            ChestConfig.get().lootDelayMs = delay();
+        }
+    }
+
     private void button(String label, int x, int y, int w, Runnable action) {
         addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> action.run())
                 .dimensions(x, y, w, 20).build());
@@ -94,7 +116,6 @@ public final class LootScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer,
                 Text.literal("Ценные вещи: " + items.size() + "  (" + (page + 1) + "/" + pages() + ")"),
                 width / 2, 8, 0xFFFFFFFF);
-        context.drawTextWithShadow(textRenderer, Text.literal("Задержка, мс"), left + 108, 28, 0xFFCCCCCC);
         if (items.isEmpty()) {
             context.drawCenteredTextWithShadow(textRenderer,
                     Text.literal("Пусто: открой сундук и нажми «Запомнить всё»"), width / 2, 56, 0xFFAAAAAA);

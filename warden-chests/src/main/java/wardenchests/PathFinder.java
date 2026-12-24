@@ -13,6 +13,7 @@ import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.World;
@@ -23,14 +24,21 @@ import net.minecraft.world.World;
  * The search is spread over several ticks so the game does not stutter.
  */
 final class PathFinder {
-    private static final long BUDGET = 1_500_000L; // nanoseconds of each tick spent searching
-    private static final int LIMIT = 30_000;
+    private static final long BUDGET = 2_500_000L; // nanoseconds of each tick spent searching
+    private static final int LIMIT = 60_000;
     private static final long REFRESH = 10_000L;
     /** What has already been looked up in this search; blocks are read many times otherwise. */
     /** Height a player would stand at in each block, NaN where standing is impossible. */
     private static final Map<BlockPos, Double> FLOORS = new HashMap<>();
     private static final double WARDEN_BLOCKED = 5.0;
     private static boolean wardenOnTheWay;
+
+    /** Health the player keeps after any fall the path asks for: three and a half hearts. */
+    private static final float KEPT_HEALTH = 7.0F;
+    private static double budget; // fall damage the path may cost
+    private static float healthThen;
+    private static Map<BlockPos, Double> damages;
+    private static double pathDamage;
 
     private record Node(BlockPos pos, double cost, double estimate) {
     }
@@ -76,7 +84,8 @@ final class PathFinder {
             // A warden has walked onto the path: find another one.
             boolean blocked = chest.equals(pathGoal) && System.currentTimeMillis() - finished > 1000
                     && path.stream().anyMatch(q -> nearestWarden(q, wardens) < WARDEN_BLOCKED);
-            if (!fresh || blocked) {
+            // After losing health the falls of the old path may be too much.
+            if (!fresh || blocked || client.player.getHealth() < healthThen - 1.5F) {
                 start(client, chest);
             }
         }
@@ -108,6 +117,9 @@ final class PathFinder {
         goal = chest;
         open = new PriorityQueue<>((a, b) -> Double.compare(a.estimate(), b.estimate()));
         costs = new HashMap<>();
+        damages = new HashMap<>();
+        healthThen = client.player.getHealth();
+        budget = Math.max(0, healthThen - KEPT_HEALTH);
         parents = new HashMap<>();
         closest = from;
         closestAway = Double.MAX_VALUE;
@@ -172,7 +184,7 @@ final class PathFinder {
             if (liquidOrLadder(world, pos)) {
                 for (BlockPos next : new BlockPos[] {pos.up(), pos.down()}) {
                     if (!Double.isNaN(floor(world, next))) {
-                        add(node, next, 1.5, wardens);
+                        add(node, next, 1.5, damages.getOrDefault(pos, 0.0), wardens);
                     }
                 }
             }
@@ -189,28 +201,36 @@ final class PathFinder {
             double there = floor(world, side);
             if (Math.abs(there - height) <= 0.1 && free(world, x + dx, z, height, height + 1.8)
                     && free(world, x, z + dz, height, height + 1.8)) {
-                add(node, side, 1.414, wardens);
+                add(node, side, 1.414, damages.getOrDefault(pos, 0.0), wardens);
             }
             return;
         }
-        for (int dy = 1; dy >= -3; dy--) {
+        double hurt = damages.getOrDefault(pos, 0.0);
+        // A fall of up to three blocks is free, every further block costs a hit point.
+        int deepest = 3 + (int) (budget - hurt);
+        for (int dy = 1; dy >= -Math.min(deepest, 14); dy--) {
             BlockPos next = side.up(dy);
             double there = floor(world, next);
             double rise = there - height;
-            if (Double.isNaN(there) || rise > 1.25 || rise < -3.5) {
-                continue;
+            boolean solid = dy < 0 && !world.getBlockState(next).getCollisionShape(world, next).isEmpty();
+            if (!Double.isNaN(there) && rise <= 1.25) {
+                double top = Math.max(height, there);
+                boolean water = world.getBlockState(next).getFluidState().isIn(FluidTags.WATER);
+                double damage = water ? 0 : Math.max(0, Math.ceil(-rise - 3.0));
+                // The edge between the two blocks must be open, with head room for a jump or a fall.
+                if (hurt + damage <= budget && free(world, x + dx * 0.5, z + dz * 0.5, top, top + 1.8)
+                        && (rise <= 0.6 || free(world, x, z, height, there + 1.8))
+                        && (rise >= -0.6 || free(world, x + dx, z + dz, there, height + 1.8))) {
+                    add(node, next, (rise > 0.6 ? 1.6 : 1.0 + Math.max(0, -rise) * 0.3) + damage * 4.0,
+                            hurt + damage, wardens);
+                    if (dy <= 0) {
+                        return; // nothing below a floor can be fallen to
+                    }
+                }
             }
-            double top = Math.max(height, there);
-            // The edge between the two blocks must be open (closed doors, panes, trapdoors)...
-            if (!free(world, x + dx * 0.5, z + dz * 0.5, top, top + 1.8)) {
-                continue;
+            if (solid) {
+                return;
             }
-            // ...with head room for a jump, or for falling down.
-            if (rise > 0.6 && !free(world, x, z, height, there + 1.8)
-                    || rise < -0.6 && !free(world, x + dx, z + dz, there, height + 1.8)) {
-                continue;
-            }
-            add(node, next, rise > 0.6 ? 1.6 : 1.0 + Math.max(0, -rise) * 0.3, wardens);
         }
     }
 
@@ -222,7 +242,7 @@ final class PathFinder {
         return best;
     }
 
-    private static void add(Node from, BlockPos to, double price, List<Vec3d> wardens) {
+    private static void add(Node from, BlockPos to, double price, double hurt, List<Vec3d> wardens) {
         double warden = nearestWarden(to, wardens);
         // Right by a warden there is no going, only getting away from it.
         if (warden < WARDEN_BLOCKED && warden <= nearestWarden(from.pos(), wardens)) {
@@ -234,8 +254,9 @@ final class PathFinder {
         Double known = costs.get(to);
         if (known == null || cost < known) {
             costs.put(to, cost);
+            damages.put(to, hurt);
             parents.put(to, from.pos());
-            open.add(new Node(to, cost, cost + away(to) * 1.1));
+            open.add(new Node(to, cost, cost + away(to) * 1.6));
         }
     }
 
@@ -246,12 +267,14 @@ final class PathFinder {
         }
         Collections.reverse(result);
         path = result;
+        pathDamage = damages.getOrDefault(end, 0.0);
         pathGoal = goal;
         complete = reachedGoal;
         finished = System.currentTimeMillis();
         open = null;
         costs = null;
         parents = null;
+        damages = null;
         FLOORS.clear();
     }
 
@@ -262,10 +285,22 @@ final class PathFinder {
 
     /** Whether a player's body fits there, between the two heights. */
     private static boolean free(World world, double x, double z, double from, double to) {
-        for (VoxelShape shape : world.getBlockCollisions(null, new Box(x - 0.3, from + 0.01, z - 0.3,
-                x + 0.3, to, z + 0.3))) {
-            if (!shape.isEmpty()) {
-                return false;
+        Box body = new Box(x - 0.3, from + 0.01, z - 0.3, x + 0.3, to, z + 0.3);
+        BlockPos.Mutable pos = new BlockPos.Mutable();
+        // One block lower as well: fences stick up into the block above them.
+        for (int by = MathHelper.floor(body.minY) - 1; by <= MathHelper.floor(body.maxY); by++) {
+            for (int bx = MathHelper.floor(body.minX); bx <= MathHelper.floor(body.maxX); bx++) {
+                for (int bz = MathHelper.floor(body.minZ); bz <= MathHelper.floor(body.maxZ); bz++) {
+                    BlockState state = world.getBlockState(pos.set(bx, by, bz));
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    for (Box part : state.getCollisionShape(world, pos).getBoundingBoxes()) {
+                        if (part.offset(bx, by, bz).intersects(body)) {
+                            return false;
+                        }
+                    }
+                }
             }
         }
         return true;
@@ -303,6 +338,11 @@ final class PathFinder {
             }
         }
         return free(world, pos.getX() + 0.5, pos.getZ() + 0.5, height, height + 1.8) ? height : Double.NaN;
+    }
+
+    /** Hit points the falls of the current path take. */
+    static int damage() {
+        return (int) Math.round(pathDamage);
     }
 
     /** True when the last search had to keep off a warden. */

@@ -147,15 +147,25 @@ final class Extras {
         }
         // The arrow leads along the path, a few blocks ahead, not straight through the walls.
         Vec3d target = path.isEmpty() ? next.centre()
-                : onFloor(path.get(Math.min(path.size() - 1, start + 4)));
+                : onFloor(path.get(Math.min(path.size() - 1, start + 2)));
         String note = path.isEmpty() ? " (ищу путь)" : PathFinder.complete() ? ""
                 : PathFinder.wardenOnTheWay() ? " (варден на пути)" : " (путь не до конца)";
         int up = next.pos().getY() - client.player.getBlockPos().getY();
         if (Math.abs(up) >= 3) {
             note = (up > 0 ? " выше на " : " ниже на ") + Math.abs(up) + note;
         }
-        Draw3d.arrow(context, target, 30, 0xFF00E5FF, "№1 " + next.status() + " "
-                + Math.round(Math.sqrt(next.pos().getSquaredDistance(client.player.getBlockPos()))) + "м" + note);
+        if (!path.isEmpty() && PathFinder.damage() > 0) {
+            note += " · прыжок −" + PathFinder.damage() / 2.0 + "♥";
+        }
+        String caption = "№1 " + next.status() + " "
+                + Math.round(Math.sqrt(next.pos().getSquaredDistance(client.player.getBlockPos()))) + "м" + note;
+        if (path.isEmpty()) {
+            // No arrow yet: a straight one would point through the walls.
+            context.drawCenteredTextWithShadow(client.textRenderer, Text.literal(caption),
+                    context.getScaledWindowWidth() / 2, context.getScaledWindowHeight() / 2 - 40, 0xFF00E5FF);
+        } else {
+            Draw3d.arrow(context, target, 30, 0xFF00E5FF, caption);
+        }
     }
 
     private static Vec3d onFloor(BlockPos pos) {

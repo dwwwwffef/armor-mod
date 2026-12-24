@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -40,6 +41,11 @@ final class Route {
     private static int unknown;
     private static int trialKeys;
     private static int ominousKeys;
+    /** Where other players were seen lately: {position, time}. */
+    private static final Map<Integer, Seen> PLAYERS = new HashMap<>();
+
+    private record Seen(Vec3d pos, long time) {
+    }
     /** Stops left out for a while: looted, or nothing to read there. */
     private static final Map<String, Long> SKIP = new HashMap<>();
     private static final Map<String, Integer> NEAR = new HashMap<>();
@@ -81,6 +87,21 @@ final class Route {
                 trialKeys += stack.getCount();
             }
         }
+    }
+
+    /** Invisible players are left out: they are meant not to be seen. */
+    private static void watchPlayers(MinecraftClient client, long now) {
+        for (PlayerEntity player : client.world.getPlayers()) {
+            if (player != client.player && !player.isInvisible() && !player.isSpectator()) {
+                PLAYERS.put(player.getId(),
+                        new Seen(new Vec3d(player.getX(), player.getY(), player.getZ()), now));
+            }
+        }
+        PLAYERS.values().removeIf(s -> now - s.time() > 15_000L);
+    }
+
+    private static long playersBy(Target t) {
+        return PLAYERS.values().stream().filter(s -> s.pos().distanceTo(t.centre()) <= 12).count();
     }
 
     private static boolean shown(String kind) {
@@ -139,6 +160,8 @@ final class Route {
         if (ChestConfig.get().useKeys && ("trial".equals(t.kind()) || "ender".equals(t.kind()))) {
             weight *= 1.0 + 0.25 * Math.min(4, "trial".equals(t.kind()) ? trialKeys : ominousKeys);
         }
+        // The more players are by a chest, the less likely anything is left for this one.
+        weight /= 1.0 + 0.8 * playersBy(t);
         ChestConfig.Chest chest = t.chest();
         if (chest == null) {
             // With a key in the pocket an unexplored trial chest is worth going to at once.
@@ -154,8 +177,13 @@ final class Route {
             return 0;
         }
         // While scouting, only what is already ready is picked up on the way.
-        double value = weight * (1.0 - wait / 120.0);
+        double value = weight * (1.0 - wait / 105.0); // the sooner the timer, the more
         return scouting && wait > 0 ? 0 : value;
+    }
+
+    private static double waitFor(Target t, long now, double travel) {
+        ChestConfig.Chest chest = t.chest();
+        return chest == null || chest.open ? 0 : Math.max(0, (chest.readyAt - now) / 1000.0 - travel);
     }
 
     private static boolean dangerous(Vec3d at) {
@@ -166,6 +194,7 @@ final class Route {
         long now = System.currentTimeMillis();
         List<Target> left = targets(client, world, now);
         countKeys(client);
+        watchPlayers(client, now);
         boolean useKeys = ChestConfig.get().useKeys;
         int trialLeft = useKeys ? trialKeys : Integer.MAX_VALUE;
         int ominousLeft = useKeys ? ominousKeys : Integer.MAX_VALUE;
@@ -220,7 +249,10 @@ final class Route {
             while (!group.isEmpty() && result.size() < LENGTH) {
                 Vec3d here = from;
                 Target next = group.stream()
+                        // Distance, plus the wait for the timer and the players around, as blocks.
                         .min(Comparator.comparingDouble(t -> here.distanceTo(t.centre())
+                                + SPEED * waitFor(t, now, here.distanceTo(t.centre()) / SPEED)
+                                + 8 * playersBy(t)
                                 - (result.isEmpty() && t.pos().equals(previous) ? 6 : 0)))
                         .orElseThrow();
                 group.remove(next);

@@ -52,7 +52,8 @@ public final class ChestConfig {
     public java.util.Map<String, Double> loadRange = new java.util.HashMap<>();
 
     public boolean autoLoot = true;
-    public int lootDelay = 100; // milliseconds between two stacks
+    public int lootDelayMs = 200; // between two stacks, 50 to 1000
+    public boolean autoClose = false; // close the chest once everything valuable is taken
     public java.util.Map<String, String> valuables = new java.util.LinkedHashMap<>(); // key to name
 
     public static String spot(int x, int y, int z) {
