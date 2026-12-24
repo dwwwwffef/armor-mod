@@ -4,8 +4,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
@@ -33,6 +38,8 @@ final class Route {
     private static String routeWorld = "";
     private static boolean scouting;
     private static int unknown;
+    private static int trialKeys;
+    private static int ominousKeys;
     /** Stops left out for a while: looted, or nothing to read there. */
     private static final Map<String, Long> SKIP = new HashMap<>();
     private static final Map<String, Integer> NEAR = new HashMap<>();
@@ -45,11 +52,31 @@ final class Route {
     }
 
     static String summary() {
+        String keys = ChestConfig.get().useKeys ? " · ключи " + trialKeys + ", зловещие " + ominousKeys : "";
         if (route.isEmpty()) {
-            return ChestConfig.get().spots.isEmpty()
-                    ? "Маршрут: мод ещё не видел ни одного сундука" : "Маршрут: сейчас идти некуда";
+            return "Маршрут: сейчас идти некуда" + keys;
         }
-        return scouting ? "Разведка: осталось " + unknown : "Фарм: целей " + route.size();
+        return (scouting ? "Разведка: осталось " + unknown : "Фарм: целей " + route.size()) + keys;
+    }
+
+    /** Vanilla keys, or a server's own item named like one. */
+    private static void countKeys(MinecraftClient client) {
+        trialKeys = 0;
+        ominousKeys = 0;
+        PlayerInventory inventory = client.player.getInventory();
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            String name = stack.getName().getString().toLowerCase(Locale.ROOT);
+            boolean key = name.contains("ключ");
+            if (stack.isOf(Items.OMINOUS_TRIAL_KEY) || key && name.contains("злове")) {
+                ominousKeys += stack.getCount();
+            } else if (stack.isOf(Items.TRIAL_KEY) || key && name.contains("испытан")) {
+                trialKeys += stack.getCount();
+            }
+        }
     }
 
     private static boolean shown(String kind) {
@@ -68,6 +95,9 @@ final class Route {
         for (Map.Entry<String, String> spot : ChestConfig.get().spots.entrySet()) {
             String[] xyz = spot.getKey().split(",");
             BlockPos pos = new BlockPos(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]));
+            if (client.world.getBlockState(pos).isOf(Blocks.ENDER_CHEST)) {
+                spot.setValue("ender");
+            }
             String kind = spot.getValue();
             if (!shown(kind) || !ChestTracker.inZone(pos.getX(), pos.getY(), pos.getZ())) {
                 continue;
@@ -99,6 +129,10 @@ final class Route {
     /** How much it is worth going there if the walk takes this many seconds. */
     private static double value(Target t, double travel, long now) {
         double weight = "trial".equals(t.kind()) ? 2.0 : "ender".equals(t.kind()) ? 1.5 : 1.0;
+        // The more keys are carried, the more the chests they open are worth.
+        if (ChestConfig.get().useKeys && ("trial".equals(t.kind()) || "ender".equals(t.kind()))) {
+            weight *= 1.0 + 0.25 * Math.min(4, "trial".equals(t.kind()) ? trialKeys : ominousKeys);
+        }
         ChestConfig.Chest chest = t.chest();
         if (chest == null) {
             return scouting ? weight : weight * 0.25;
@@ -123,6 +157,17 @@ final class Route {
     static void update(MinecraftClient client, String world) {
         long now = System.currentTimeMillis();
         List<Target> left = targets(client, world, now);
+        countKeys(client);
+        boolean useKeys = ChestConfig.get().useKeys;
+        int trialLeft = useKeys ? trialKeys : Integer.MAX_VALUE;
+        int ominousLeft = useKeys ? ominousKeys : Integer.MAX_VALUE;
+        // Without a key there is no point going to such a chest at all.
+        if (trialLeft == 0) {
+            left.removeIf(t -> t.kind().equals("trial"));
+        }
+        if (ominousLeft == 0) {
+            left.removeIf(t -> t.kind().equals("ender"));
+        }
         unknown = (int) left.stream().filter(t -> t.chest() == null).count();
         // A fresh anarchy: a third or more of the places still have no timer.
         scouting = unknown > 0 && unknown * 3 >= left.size();
@@ -174,6 +219,14 @@ final class Route {
                 left.remove(next);
                 result.add(next);
                 from = next.centre();
+                // One key per chest: when they are all spoken for, drop the other such chests.
+                if (next.kind().equals("trial") && --trialLeft == 0) {
+                    group.removeIf(t -> t.kind().equals("trial"));
+                    left.removeIf(t -> t.kind().equals("trial"));
+                } else if (next.kind().equals("ender") && --ominousLeft == 0) {
+                    group.removeIf(t -> t.kind().equals("ender"));
+                    left.removeIf(t -> t.kind().equals("ender"));
+                }
             }
         }
         if (result.isEmpty()) {

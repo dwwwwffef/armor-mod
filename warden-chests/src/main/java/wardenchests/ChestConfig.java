@@ -21,6 +21,7 @@ public final class ChestConfig {
     public boolean showKeyTrials = true; // trial chests for the ordinary key
     public boolean showOminous = true;   // ender chests, for the ominous key
     public boolean route = true;
+    public boolean useKeys = true; // the route counts the trial keys carried
     public boolean warden3d = true;
     public boolean remindKey = true;
     public boolean remindOminous = true;
@@ -103,6 +104,27 @@ public final class ChestConfig {
             }
         } catch (IOException | RuntimeException e) {
             System.err.println("[warden_chests] Cannot read config: " + e);
+        }
+        instance.addBuiltInSpots();
+    }
+
+    /** Chest places of the city that come with the mod ("x,y,z kind" per line). */
+    private void addBuiltInSpots() {
+        try (java.io.InputStream in = ChestConfig.class.getResourceAsStream("/warden_spots.txt")) {
+            if (in == null) {
+                return;
+            }
+            for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
+                String[] parts = line.trim().split(" ");
+                if (parts.length == 2) {
+                    spots.putIfAbsent(parts[0], parts[1]);
+                    if (parts[1].equals("trial")) {
+                        trialSpots.add(parts[0]);
+                    }
+                }
+            }
+        } catch (IOException e) {
+            System.err.println("[warden_chests] Cannot read chest places: " + e);
         }
     }
 

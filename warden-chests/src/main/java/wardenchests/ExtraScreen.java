@@ -24,8 +24,9 @@ public final class ExtraScreen extends Screen {
         toggle(112, "Напоминать: зловещий ключ", () -> c.remindOminous, () -> c.remindOminous = !c.remindOminous);
         toggle(136, "Напоминать: обычные и бочки", () -> c.remindPlain, () -> c.remindPlain = !c.remindPlain);
         toggle(160, "Показывать обычные и бочки", () -> c.showPlain, () -> c.showPlain = !c.showPlain);
+        toggle(184, "Маршрут учитывает ключи", () -> c.useKeys, () -> c.useKeys = !c.useKeys);
         addDrawableChild(ButtonWidget.builder(Text.literal("Назад"), b -> close())
-                .dimensions(width / 2 - 100, 190, 200, 20).build());
+                .dimensions(width / 2 - 100, 208, 200, 20).build());
     }
 
     private void toggle(int y, String label, BooleanSupplier state, Runnable flip) {
