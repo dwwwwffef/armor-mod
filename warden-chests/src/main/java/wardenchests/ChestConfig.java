@@ -48,6 +48,9 @@ public final class ChestConfig {
     /** Every chest place ever seen ("x,y,z" to kind), the same on all anarchies, kept for good. */
     public java.util.Map<String, String> spots = new java.util.HashMap<>();
 
+    /** The farthest distance at which each place's hologram has appeared. */
+    public java.util.Map<String, Double> loadRange = new java.util.HashMap<>();
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }

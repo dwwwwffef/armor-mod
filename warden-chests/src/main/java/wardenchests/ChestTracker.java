@@ -161,6 +161,7 @@ public final class ChestTracker {
             WARDENS.clear();
             SIGHTINGS.clear();
             bare.clear();
+            labelledBefore.clear();
         }
         if (System.currentTimeMillis() < settledAt) {
             return;
@@ -189,7 +190,11 @@ public final class ChestTracker {
             }
             List<Route.Target> route = Route.current(world);
             if (!route.isEmpty()) {
-                PathFinder.tick(client, route.get(0).pos(),
+                Route.Target next = route.get(0);
+                // A chest only being scouted need not be walked up to: its timer is read from afar.
+                double stopAt = next.chest() == null
+                        ? reach(next.pos(), next.kind().equals("trial") || next.kind().equals("ender")) : 0;
+                PathFinder.tick(client, next.pos(), stopAt,
                         SIGHTINGS.values().stream().map(Sighting::pos).toList());
             }
         }
@@ -265,7 +270,20 @@ public final class ChestTracker {
         }
         Map<BlockPos, Integer> still = new HashMap<>();
         BlockPos me = client.player.getBlockPos();
-        for (BlockPos cursor : BlockPos.iterate(me.add(-6, -3, -6), me.add(6, 4, 6))) {
+        List<BlockPos> near = new ArrayList<>();
+        BlockPos.iterate(me.add(-6, -3, -6), me.add(6, 4, 6)).forEach(p -> near.add(p.toImmutable()));
+        // Places known to load from farther than the box around the player.
+        ChestConfig.get().loadRange.forEach((place, seen) -> {
+            if (seen > 7.0) {
+                String[] xyz = place.split(",");
+                BlockPos p = new BlockPos(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]),
+                        Integer.parseInt(xyz[2]));
+                if (p.getSquaredDistance(me) <= 256 && !near.contains(p)) {
+                    near.add(p);
+                }
+            }
+        });
+        for (BlockPos cursor : near) {
             if (!isChest(client, cursor) || !inZone(cursor.getX(), cursor.getY(), cursor.getZ())) {
                 continue;
             }
@@ -276,9 +294,7 @@ public final class ChestTracker {
             ChestConfig.Chest known = find(world, pos);
             boolean trial = client.world.getBlockState(pos).isOf(Blocks.ENDER_CHEST) || (known != null && known.trial)
                     || isTrialSpot(pos);
-            // Holograms load from about 8 blocks, on trial chests only from 3-4.
-            double reach = trial ? 3.0 : 6.0;
-            if (client.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > reach) {
+            if (client.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > reach(pos, trial)) {
                 continue;
             }
             int scans = bare.getOrDefault(pos, 0) + 1;
@@ -288,6 +304,34 @@ public final class ChestTracker {
             }
         }
         bare = still;
+    }
+
+    /** Chests whose hologram was there on the previous scan. */
+    private static java.util.Set<BlockPos> labelledBefore = new java.util.HashSet<>();
+
+    /** Only the moment a hologram appears shows how far it loads from: it stays loaded longer. */
+    private static void learnRange(MinecraftClient client, java.util.Set<BlockPos> labelled) {
+        for (BlockPos pos : labelled) {
+            if (labelledBefore.contains(pos)) {
+                continue;
+            }
+            double away = Math.min(16.0, client.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)));
+            String place = ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ());
+            Double known = ChestConfig.get().loadRange.get(place);
+            if (known == null || away > known + 0.5) {
+                ChestConfig.get().loadRange.put(place, away);
+                changed = true;
+            }
+        }
+        labelledBefore = new java.util.HashSet<>(labelled);
+    }
+
+    /** From how far this chest's timer can be read; a block short of the best seen, to be sure. */
+    static double reach(BlockPos pos, boolean trial) {
+        Double seen = ChestConfig.get().loadRange.get(ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ()));
+        // Holograms load from about 8 blocks, on trial chests only from 3-4.
+        double usual = trial ? 3.0 : 6.0;
+        return seen == null ? usual : Math.max(usual, seen - 1.0);
     }
 
     private static boolean isTrialSpot(BlockPos pos) {
@@ -362,6 +406,7 @@ public final class ChestTracker {
             }
         }
         chests.forEach((pos, seen) -> remember(client, world, pos, seen));
+        learnRange(client, chests.keySet());
         markBare(client, world, chests);
     }
 

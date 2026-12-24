@@ -37,6 +37,7 @@ final class PathFinder {
     private static Map<BlockPos, Double> costs;
     private static Map<BlockPos, BlockPos> parents;
     private static BlockPos goal;
+    private static double stopAt; // close enough from this far; 0 = walk right up to the chest
     private static BlockPos closest;
     private static double closestAway;
     private static int expanded;
@@ -60,13 +61,15 @@ final class PathFinder {
         return complete;
     }
 
-    static void tick(MinecraftClient client, BlockPos chest, List<Vec3d> wardens) {
+    static void tick(MinecraftClient client, BlockPos chest, double reach, List<Vec3d> wardens) {
         World world = client.world;
-        if (open != null && (!chest.equals(goal) || world != pathWorld)) {
+        boolean otherReach = reach != stopAt;
+        stopAt = reach;
+        if (open != null && (!chest.equals(goal) || world != pathWorld || otherReach)) {
             open = null;
         }
         if (open == null) {
-            boolean fresh = chest.equals(pathGoal) && world == pathWorld
+            boolean fresh = !otherReach && chest.equals(pathGoal) && world == pathWorld
                     && System.currentTimeMillis() - finished < REFRESH && onPath(client);
             if (!fresh) {
                 start(client, chest);
@@ -115,6 +118,11 @@ final class PathFinder {
         int dx = Math.abs(pos.getX() - goal.getX());
         int dz = Math.abs(pos.getZ() - goal.getZ());
         int dy = pos.getY() - goal.getY();
+        // Within sight of the hologram, with eyes 1.6 above the floor.
+        if (stopAt > 0 && Vec3d.ofCenter(goal).distanceTo(new Vec3d(pos.getX() + 0.5, pos.getY() + 1.6,
+                pos.getZ() + 0.5)) <= stopAt) {
+            return true;
+        }
         return dx + dz == 1 && Math.abs(dy) <= 1 || dx + dz == 0 && dy == 1;
     }
 
