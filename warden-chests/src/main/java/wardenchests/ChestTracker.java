@@ -46,6 +46,12 @@ public final class ChestTracker {
     /** A chest this close to a warden is marked red. */
     static final double DANGER = 10.0;
     private static final List<Entity> WARDENS = new ArrayList<>();
+    /** Where each warden was seen last: position and time. */
+    static final Map<Integer, Sighting> SIGHTINGS = new HashMap<>();
+    static final long SIGHTING_KEPT = 30_000L;
+
+    record Sighting(Vec3d pos, long time) {
+    }
     /** A chest not seen for this long is forgotten; trial chests are kept longer. */
     private static final long KEEP_PLAIN = 20 * 60_000L;
     private static final long KEEP_TRIAL = 35 * 60_000L;
@@ -140,6 +146,7 @@ public final class ChestTracker {
             lastWorld = client.world;
             settledAt = System.currentTimeMillis() + 3000;
             WARDENS.clear();
+            SIGHTINGS.clear();
             bare.clear();
         }
         if (System.currentTimeMillis() < settledAt) {
@@ -162,16 +169,16 @@ public final class ChestTracker {
         }
         if (ticks % 20 == 0) {
             Extras.remind(client);
-            if (config.route && !world.endsWith(UNKNOWN)) {
-                Route.update(client, nearest(client, world));
-            }
         }
-        List<ChestConfig.Chest> route = Route.current();
-        if (config.route && !route.isEmpty() && route.get(0).world.equals(world)
-                && distance(client, route.get(0)) <= range()) {
-            ChestConfig.Chest next = route.get(0);
-            PathFinder.tick(client, new BlockPos(next.x, next.y, next.z),
-                    WARDENS.stream().map(w -> new Vec3d(w.getX(), w.getY(), w.getZ())).toList());
+        if (config.route && !world.endsWith(UNKNOWN)) {
+            if (ticks % 10 == 0) {
+                Route.update(client, world);
+            }
+            List<Route.Target> route = Route.current(world);
+            if (!route.isEmpty()) {
+                PathFinder.tick(client, route.get(0).pos(),
+                        SIGHTINGS.values().stream().map(Sighting::pos).toList());
+            }
         }
         if (config.wardenParticles && ticks % 5 == 0) {
             for (ChestConfig.Chest chest : nearest(client, world)) {
@@ -207,18 +214,22 @@ public final class ChestTracker {
                     && entity.getCustomName().getString().toLowerCase(Locale.ROOT).contains("варден");
             if (entity instanceof WardenEntity || named) {
                 WARDENS.add(entity);
+                SIGHTINGS.put(entity.getId(), new Sighting(
+                        new Vec3d(entity.getX(), entity.getY(), entity.getZ()), System.currentTimeMillis()));
             }
         }
+        SIGHTINGS.values().removeIf(s -> System.currentTimeMillis() - s.time() > SIGHTING_KEPT);
     }
 
-    /** Distance from the chest to the closest visible warden. */
+    /** Distance from the chest to the closest warden seen now or lately. */
     static double wardenDistance(ChestConfig.Chest chest) {
+        return wardenDistance(new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5));
+    }
+
+    static double wardenDistance(Vec3d at) {
         double best = Double.MAX_VALUE;
-        for (Entity warden : WARDENS) {
-            double dx = chest.x + 0.5 - warden.getX();
-            double dy = chest.y + 0.5 - warden.getY();
-            double dz = chest.z + 0.5 - warden.getZ();
-            best = Math.min(best, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        for (Sighting seen : SIGHTINGS.values()) {
+            best = Math.min(best, seen.pos().distanceTo(at));
         }
         return best;
     }
@@ -372,6 +383,11 @@ public final class ChestTracker {
             chest.trial = true;
             changed = true;
         }
+        String place = ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ());
+        String name = ChestConfig.kindName(chest);
+        if (!name.equals(ChestConfig.get().spots.put(place, name))) {
+            changed = true;
+        }
         if (seen.seconds != null) {
             long readyAt = now + seen.seconds * 1000;
             if (chest.open != seen.open || Math.abs(chest.readyAt - readyAt) > 1500) {
@@ -402,7 +418,7 @@ public final class ChestTracker {
         return block instanceof AbstractChestBlock<?> || block instanceof BarrelBlock || block instanceof VaultBlock;
     }
 
-    private static boolean inZone(int x, int y, int z) {
+    static boolean inZone(int x, int y, int z) {
         ChestConfig config = ChestConfig.get();
         return !config.zone || (between(x, config.x1, config.x2, 0)
                 && between(y, config.y1, config.y2, 0) && between(z, config.z1, config.z2, 0));
@@ -413,7 +429,7 @@ public final class ChestTracker {
     }
 
     /** In the city or close to it, at any height. */
-    private static boolean nearCity(MinecraftClient client) {
+    static boolean nearCity(MinecraftClient client) {
         ChestConfig config = ChestConfig.get();
         return !config.zone || (between(client.player.getBlockX(), config.x1, config.x2, 100)
                 && between(client.player.getBlockZ(), config.z1, config.z2, 100));

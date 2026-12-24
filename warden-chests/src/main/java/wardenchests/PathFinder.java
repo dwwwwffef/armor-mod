@@ -23,8 +23,8 @@ import net.minecraft.world.World;
  * The search is spread over several ticks so the game does not stutter.
  */
 final class PathFinder {
-    private static final int PER_TICK = 600;
-    private static final int LIMIT = 30_000;
+    private static final int PER_TICK = 1500;
+    private static final int LIMIT = 40_000;
     private static final long REFRESH = 4000L;
 
     private record Node(BlockPos pos, double cost, double estimate) {
@@ -181,8 +181,8 @@ final class PathFinder {
 
     private static void add(Node from, BlockPos to, double price, List<Vec3d> wardens) {
         for (Vec3d warden : wardens) {
-            if (warden.squaredDistanceTo(Vec3d.ofCenter(to)) <= ChestTracker.DANGER * ChestTracker.DANGER) {
-                price += 4.0; // go round a warden when there is another way
+            if (warden.squaredDistanceTo(Vec3d.ofCenter(to)) <= 14 * 14) {
+                price += 8.0; // go round a warden when there is another way
                 break;
             }
         }

@@ -1,136 +1,189 @@
 package wardenchests;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
-/** The order in which to go round the remembered chests of this anarchy. */
+/**
+ * Where to go: first past every known chest place to load its timer, then round the groups
+ * with the most chests that are ready or about to be. Recomputed twice a second.
+ */
 final class Route {
     private static final double SPEED = 5.0; // blocks per second
-    private static final double LOOTING = 3.0; // seconds spent at a chest
-    private static final int LIMIT = 30;
-    private static final long SKIP = 5 * 60_000L;
+    private static final double GROUP = 14.0; // radius of one group of chests
+    private static final int LENGTH = 12;
 
-    private static List<ChestConfig.Chest> route = new ArrayList<>();
-    /** Chests already stood next to while ready: {their readyAt then, when}. */
-    private static final Map<String, long[]> VISITED = new HashMap<>();
+    /** One stop. chest is null when its timer is not known on this anarchy yet. */
+    record Target(BlockPos pos, String kind, ChestConfig.Chest chest) {
+        Vec3d centre() {
+            return Vec3d.ofCenter(pos);
+        }
+
+        String status() {
+            return chest == null ? "разведать" : ChestTracker.status(chest);
+        }
+    }
+
+    private static List<Target> route = new ArrayList<>();
+    private static String routeWorld = "";
+    private static boolean scouting;
+    private static int unknown;
+    /** Stops left out for a while: looted, or nothing to read there. */
+    private static final Map<String, Long> SKIP = new HashMap<>();
     private static final Map<String, Integer> NEAR = new HashMap<>();
 
     private Route() {
     }
 
-    static List<ChestConfig.Chest> current() {
-        return route;
+    static List<Target> current(String world) {
+        return world.equals(routeWorld) ? route : List.of();
     }
 
-    private static String key(ChestConfig.Chest c) {
-        return c.world + "@" + ChestConfig.spot(c.x, c.y, c.z);
+    static String summary() {
+        if (route.isEmpty()) {
+            return ChestConfig.get().spots.isEmpty()
+                    ? "Маршрут: мод ещё не видел ни одного сундука" : "Маршрут: сейчас идти некуда";
+        }
+        return scouting ? "Разведка: осталось " + unknown : "Фарм: целей " + route.size();
     }
 
-    private static boolean visited(ChestConfig.Chest chest, long now) {
-        long[] v = VISITED.get(key(chest));
-        // A new countdown or five minutes puts the chest back on the route.
-        return v != null && now - v[1] < SKIP && Math.abs(chest.readyAt - v[0]) < 5000;
+    private static boolean shown(String kind) {
+        ChestConfig c = ChestConfig.get();
+        return "ender".equals(kind) ? c.showOminous : "trial".equals(kind) ? c.showKeyTrials : c.showPlain;
     }
 
-    static void update(MinecraftClient client, List<ChestConfig.Chest> chests) {
-        long now = System.currentTimeMillis();
-        List<ChestConfig.Chest> open = new ArrayList<>();
-        for (ChestConfig.Chest chest : chests) {
-            if (ChestTracker.lootable(chest) && ChestTracker.distance(client, chest) <= 3.5) {
-                if (NEAR.merge(key(chest), 1, Integer::sum) >= 2) {
-                    VISITED.put(key(chest), new long[] {chest.readyAt, now});
-                }
-            } else {
-                NEAR.remove(key(chest));
+    private static List<Target> targets(MinecraftClient client, String world, long now) {
+        Map<String, ChestConfig.Chest> known = new HashMap<>();
+        for (ChestConfig.Chest c : ChestConfig.get().chests) {
+            if (c.world.equals(world)) {
+                known.put(ChestConfig.spot(c.x, c.y, c.z), c);
             }
+        }
+        List<Target> targets = new ArrayList<>();
+        for (Map.Entry<String, String> spot : ChestConfig.get().spots.entrySet()) {
+            String[] xyz = spot.getKey().split(",");
+            BlockPos pos = new BlockPos(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]));
+            String kind = spot.getValue();
+            if (!shown(kind) || !ChestTracker.inZone(pos.getX(), pos.getY(), pos.getZ())) {
+                continue;
+            }
+            ChestConfig.Chest chest = known.get(spot.getKey());
             // An open chest whose time ran out is closed for an unknown time.
-            if (!visited(chest, now) && !(chest.open && chest.readyAt <= now)) {
-                open.add(chest);
+            if (chest != null && chest.open && chest.readyAt <= now) {
+                continue;
+            }
+            String key = world + "@" + spot.getKey();
+            double away = Math.sqrt(pos.getSquaredDistance(client.player.getBlockPos()));
+            // Standing next to a ready chest, or to a place that gives nothing to read, is enough.
+            boolean done = chest == null ? away <= ("plain".equals(kind) || "barrel".equals(kind) ? 4 : 2.5)
+                    : ChestTracker.lootable(chest) && away <= 3.5;
+            if (!done) {
+                NEAR.remove(key);
+            } else if (NEAR.merge(key, 1, Integer::sum) >= (chest == null ? 8 : 3)) {
+                SKIP.put(key, now + (chest == null ? 10 : 5) * 60_000L);
+                NEAR.remove(key);
+            }
+            Long until = SKIP.get(key);
+            if (until == null || now >= until) {
+                targets.add(new Target(pos, kind, chest));
             }
         }
-        open.sort(Comparator.comparingDouble(c -> ChestTracker.distance(client, c)));
-        if (open.size() > LIMIT) {
-            open = new ArrayList<>(open.subList(0, LIMIT));
-        }
-        Vec3d start = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
-        route = order(start, open, now);
+        return targets;
     }
 
-    /** Puts each chest where it costs least, then moves and reverses pieces while that helps. */
-    private static List<ChestConfig.Chest> order(Vec3d start, List<ChestConfig.Chest> chests, long now) {
-        List<ChestConfig.Chest> best = new ArrayList<>();
-        for (ChestConfig.Chest chest : chests) {
-            int at = 0;
-            double lowest = Double.MAX_VALUE;
-            for (int i = 0; i <= best.size(); i++) {
-                best.add(i, chest);
-                double cost = cost(start, best, now);
-                best.remove(i);
-                if (cost < lowest) {
-                    lowest = cost;
-                    at = i;
-                }
-            }
-            best.add(at, chest);
+    /** How much it is worth going there if the walk takes this many seconds. */
+    private static double value(Target t, double travel, long now) {
+        double weight = "trial".equals(t.kind()) ? 2.0 : "ender".equals(t.kind()) ? 1.5 : 1.0;
+        ChestConfig.Chest chest = t.chest();
+        if (chest == null) {
+            return scouting ? weight : weight * 0.25;
         }
-        double lowest = cost(start, best, now);
-        boolean better = true;
-        for (int pass = 0; better && pass < 4; pass++) {
-            better = false;
-            for (int i = 0; i < best.size(); i++) {
-                for (int j = 0; j < best.size(); j++) {
-                    if (i == j) {
-                        continue;
-                    }
-                    List<ChestConfig.Chest> trial = new ArrayList<>(best);
-                    if (i < j) {
-                        Collections.reverse(trial.subList(i, j + 1));
-                    } else {
-                        trial.add(j, trial.remove(i));
-                    }
-                    double cost = cost(start, trial, now);
-                    if (cost < lowest - 0.001) {
-                        lowest = cost;
-                        best = trial;
-                        better = true;
-                    }
-                }
-            }
+        double left = (chest.readyAt - now) / 1000.0;
+        if (chest.open) {
+            return left > travel ? weight * 1.5 : 0; // worth it only if reached before it closes
         }
-        return best;
+        double wait = Math.max(0, left - travel);
+        if (wait > 90) {
+            return 0;
+        }
+        // While scouting, only what is already ready is picked up on the way.
+        double value = weight * (1.0 - wait / 120.0);
+        return scouting && wait > 0 ? 0 : value;
     }
 
-    /**
-     * The sum of the moments each chest gets looted, so ready and near ones come first.
-     * Trial chests weigh more; chests next to a warden are left for later.
-     */
-    private static double cost(Vec3d from, List<ChestConfig.Chest> order, long now) {
-        double time = 0;
-        double total = 0;
-        for (ChestConfig.Chest chest : order) {
-            Vec3d to = new Vec3d(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5);
-            time += from.distanceTo(to) / SPEED;
-            double left = (chest.readyAt - now) / 1000.0;
-            double weight = ChestTracker.keyTrial(chest) ? 3 : chest.trial || "ender".equals(chest.kind) ? 2 : 1;
-            if (ChestTracker.wardenDistance(chest) <= ChestTracker.DANGER) {
-                weight *= 0.1;
-                time += 30;
+    private static boolean dangerous(Vec3d at) {
+        return ChestTracker.wardenDistance(at) <= GROUP;
+    }
+
+    static void update(MinecraftClient client, String world) {
+        long now = System.currentTimeMillis();
+        List<Target> left = targets(client, world, now);
+        unknown = (int) left.stream().filter(t -> t.chest() == null).count();
+        // A fresh anarchy: a third or more of the places still have no timer.
+        scouting = unknown > 0 && unknown * 3 >= left.size();
+        BlockPos previous = world.equals(routeWorld) && !route.isEmpty() ? route.get(0).pos() : null;
+
+        List<Target> result = new ArrayList<>();
+        Vec3d from = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
+        while (result.size() < LENGTH && !left.isEmpty()) {
+            Target best = null;
+            double bestScore = 0;
+            for (Target centre : left) {
+                double travel = from.distanceTo(centre.centre()) / SPEED;
+                double gain = 0;
+                boolean keeps = false;
+                for (Target t : left) {
+                    if (t.pos().getSquaredDistance(centre.pos()) <= GROUP * GROUP) {
+                        gain += value(t, travel, now);
+                        keeps |= t.pos().equals(previous);
+                    }
+                }
+                double score = gain / (travel + 4);
+                // Do not jump between two groups that are about as good.
+                if (keeps && result.isEmpty()) {
+                    score *= 1.3;
+                }
+                if (dangerous(centre.centre())) {
+                    score *= 0.1;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = centre;
+                }
             }
-            if (!chest.open) {
-                time = Math.max(time, left);
-            } else if (time > left) {
-                total += weight * 600; // it will have closed by then
+            if (best == null) {
+                break;
             }
-            total += weight * time;
-            time += LOOTING;
-            from = to;
+            BlockPos middle = best.pos();
+            double travel = from.distanceTo(best.centre()) / SPEED;
+            List<Target> group = new ArrayList<>(left.stream()
+                    .filter(t -> t.pos().getSquaredDistance(middle) <= GROUP * GROUP && value(t, travel, now) > 0)
+                    .toList());
+            while (!group.isEmpty() && result.size() < LENGTH) {
+                Vec3d here = from;
+                Target next = group.stream()
+                        .min(Comparator.comparingDouble(t -> here.distanceTo(t.centre())
+                                - (result.isEmpty() && t.pos().equals(previous) ? 6 : 0)))
+                        .orElseThrow();
+                group.remove(next);
+                left.remove(next);
+                result.add(next);
+                from = next.centre();
+            }
         }
-        return total;
+        if (result.isEmpty()) {
+            // Everything is far from ready: wait by the soonest ones.
+            left.stream().filter(t -> t.chest() != null && !t.chest().open)
+                    .sorted(Comparator.comparingDouble((Target t) -> t.chest().readyAt
+                            + (dangerous(t.centre()) ? 600_000 : 0)))
+                    .limit(3).forEach(result::add);
+        }
+        route = result;
+        routeWorld = world;
     }
 }

@@ -44,6 +44,9 @@ public final class ChestConfig {
     /** Places where a trial chest was seen: the same on every anarchy, kept for good. */
     public java.util.Set<String> trialSpots = new java.util.HashSet<>();
 
+    /** Every chest place ever seen ("x,y,z" to kind), the same on all anarchies, kept for good. */
+    public java.util.Map<String, String> spots = new java.util.HashMap<>();
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }
@@ -58,6 +61,11 @@ public final class ChestConfig {
         public long seenAt; // last time the chest was seen, wall clock
         public String kind; // "barrel", "ender" or null for a plain chest
         public boolean trial; // "Сундук испытаний", needs a key
+    }
+
+    public static String kindName(Chest chest) {
+        return "ender".equals(chest.kind) ? "ender" : chest.trial ? "trial"
+                : "barrel".equals(chest.kind) ? "barrel" : "plain";
     }
 
     public static ChestConfig get() {
@@ -86,6 +94,10 @@ public final class ChestConfig {
                     }
                     for (Chest chest : loaded.chests) {
                         chest.trial |= loaded.trialSpots.contains(spot(chest.x, chest.y, chest.z));
+                        loaded.spots.put(spot(chest.x, chest.y, chest.z), kindName(chest));
+                    }
+                    for (String place : loaded.trialSpots) {
+                        loaded.spots.putIfAbsent(place, "trial");
                     }
                 }
             }
