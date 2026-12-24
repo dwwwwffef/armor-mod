@@ -159,7 +159,7 @@ final class Loot {
             return;
         }
         // Items may arrive a moment after the window, so wait a little before closing it.
-        if (config.autoClose && !config.valuables.isEmpty() && // A quarter of a second after the last take; longer when nothing was taken yet.
+        if (config.autoClose && !config.valuables.isEmpty() // A quarter of a second after the last take; longer when nothing was taken yet.
                 && (taken > opened ? now - taken >= CLOSE_AFTER : now - opened >= EMPTY_WAIT)
                 && handler.slots.stream().noneMatch(s -> s.inventory != client.player.getInventory()
                         && !s.getStack().isEmpty() && config.valuables.containsKey(key(s.getStack())))) {
