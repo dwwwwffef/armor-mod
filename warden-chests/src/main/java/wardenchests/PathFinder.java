@@ -23,9 +23,12 @@ import net.minecraft.world.World;
  * The search is spread over several ticks so the game does not stutter.
  */
 final class PathFinder {
-    private static final int PER_TICK = 1500;
-    private static final int LIMIT = 40_000;
-    private static final long REFRESH = 4000L;
+    private static final long BUDGET = 1_500_000L; // nanoseconds of each tick spent searching
+    private static final int LIMIT = 15_000;
+    private static final long REFRESH = 10_000L;
+    /** What has already been looked up in this search; blocks are read many times otherwise. */
+    private static final Map<BlockPos, Boolean> PASSABLE = new HashMap<>();
+    private static final Map<BlockPos, Boolean> STANDABLE = new HashMap<>();
 
     private record Node(BlockPos pos, double cost, double estimate) {
     }
@@ -91,6 +94,8 @@ final class PathFinder {
             pathGoal = null;
         }
         pathWorld = world;
+        PASSABLE.clear();
+        STANDABLE.clear();
         goal = chest;
         open = new PriorityQueue<>((a, b) -> Double.compare(a.estimate(), b.estimate()));
         costs = new HashMap<>();
@@ -114,7 +119,8 @@ final class PathFinder {
     }
 
     private static void search(World world, List<Vec3d> wardens) {
-        for (int n = 0; n < PER_TICK; n++) {
+        long stop = System.nanoTime() + BUDGET;
+        for (int n = 0; (n & 15) != 0 || System.nanoTime() < stop; n++) {
             Node node = open.poll();
             if (node == null || expanded >= LIMIT) {
                 finish(closest, false);
@@ -208,6 +214,8 @@ final class PathFinder {
         open = null;
         costs = null;
         parents = null;
+        PASSABLE.clear();
+        STANDABLE.clear();
     }
 
     private static boolean liquidOrLadder(World world, BlockPos pos) {
@@ -217,6 +225,15 @@ final class PathFinder {
 
     /** Nothing here stops a player (doors and gates can be opened). */
     private static boolean passable(World world, BlockPos pos) {
+        Boolean known = PASSABLE.get(pos);
+        if (known == null) {
+            known = readPassable(world, pos);
+            PASSABLE.put(pos.toImmutable(), known);
+        }
+        return known;
+    }
+
+    private static boolean readPassable(World world, BlockPos pos) {
         BlockState state = world.getBlockState(pos);
         if (state.getFluidState().isIn(FluidTags.LAVA)) {
             return false;
@@ -233,6 +250,15 @@ final class PathFinder {
     }
 
     private static boolean standable(World world, BlockPos pos) {
+        Boolean known = STANDABLE.get(pos);
+        if (known == null) {
+            known = readStandable(world, pos);
+            STANDABLE.put(pos.toImmutable(), known);
+        }
+        return known;
+    }
+
+    private static boolean readStandable(World world, BlockPos pos) {
         if (!clear(world, pos)) {
             return false;
         }

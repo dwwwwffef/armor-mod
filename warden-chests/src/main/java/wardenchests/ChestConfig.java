@@ -128,11 +128,26 @@ public final class ChestConfig {
         }
     }
 
+    private static final Object WRITING = new Object();
+    private static long saves;
+    private static long written;
+
+    /** Writing to a phone's storage can take long, so it happens off the game thread. */
     public static void save() {
-        try {
-            Files.writeString(file(), GSON.toJson(instance), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            System.err.println("[warden_chests] Cannot save config: " + e);
-        }
+        String json = GSON.toJson(instance);
+        long number = ++saves;
+        new Thread(() -> {
+            synchronized (WRITING) {
+                if (number < written) {
+                    return; // a newer one is already on disk
+                }
+                written = number;
+                try {
+                    Files.writeString(file(), json, StandardCharsets.UTF_8);
+                } catch (IOException e) {
+                    System.err.println("[warden_chests] Cannot save config: " + e);
+                }
+            }
+        }, "warden-chests-save").start();
     }
 }

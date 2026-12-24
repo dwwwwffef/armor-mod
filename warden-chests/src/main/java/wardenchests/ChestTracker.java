@@ -56,10 +56,10 @@ public final class ChestTracker {
     private static final long KEEP_PLAIN = 20 * 60_000L;
     private static final long KEEP_TRIAL = 35 * 60_000L;
     /**
-     * Scans (ten per second) without a hologram before a trial chest counts as ready: its label
+     * Scans (four per second) without a hologram before a trial chest counts as ready: its label
      * loads late. An ordinary chest or barrel is marked at once.
      */
-    private static final int TRIAL_BARE_SCANS = 20;
+    private static final int TRIAL_BARE_SCANS = 8;
     private static Map<BlockPos, Integer> bare = new HashMap<>();
     private static int ticks;
     private static boolean changed;
@@ -107,8 +107,21 @@ public final class ChestTracker {
         return ChestConfig.get().anarchyServers.contains(server) ? key + UNKNOWN : key;
     }
 
-    /** The number from the sidebar title, for example "Анархия-204". */
+    private static int anarchyTick = -1;
+    private static Object anarchyWorld;
+    private static String anarchyNumber;
+
     private static String anarchy(MinecraftClient client) {
+        if (anarchyTick != ticks || anarchyWorld != client.world) {
+            anarchyTick = ticks;
+            anarchyWorld = client.world;
+            anarchyNumber = readAnarchy(client);
+        }
+        return anarchyNumber;
+    }
+
+    /** The number from the sidebar title, for example "Анархия-204". */
+    private static String readAnarchy(MinecraftClient client) {
         ScoreboardObjective sidebar = client.world.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
         if (sidebar == null) {
             return null;
@@ -157,13 +170,13 @@ public final class ChestTracker {
         }
         ChestConfig config = ChestConfig.get();
         String world = worldKey(client);
-        if (ticks % 2 == 0 && !world.endsWith(UNKNOWN)) {
+        if (ticks % 5 == 0 && !world.endsWith(UNKNOWN)) {
             scan(client, world);
             // A remembered chest that is no longer there (checked only from close by) is dropped.
             changed |= config.chests.removeIf(c -> c.world.equals(world) && distance(client, c) < 8
                     && !isChest(client, new BlockPos(c.x, c.y, c.z)));
         }
-        if (changed && ticks % 100 == 0) {
+        if (changed && ticks % 200 == 0) {
             ChestConfig.save();
             changed = false;
         }
@@ -171,7 +184,7 @@ public final class ChestTracker {
             Extras.remind(client);
         }
         if (config.route && !world.endsWith(UNKNOWN)) {
-            if (ticks % 10 == 0) {
+            if (ticks % 20 == 0) {
                 Route.update(client, world);
             }
             List<Route.Target> route = Route.current(world);
@@ -448,7 +461,20 @@ public final class ChestTracker {
         return chest.trial ? config.showKeyTrials : config.showPlain;
     }
 
+    private static int nearestTick = -1;
+    private static String nearestWorld;
+    private static List<ChestConfig.Chest> nearestList = List.of();
+
     private static List<ChestConfig.Chest> nearest(MinecraftClient client, String world) {
+        if (nearestTick != ticks || !world.equals(nearestWorld)) {
+            nearestTick = ticks;
+            nearestWorld = world;
+            nearestList = sortNearest(client, world);
+        }
+        return nearestList;
+    }
+
+    private static List<ChestConfig.Chest> sortNearest(MinecraftClient client, String world) {
         List<ChestConfig.Chest> list = new ArrayList<>();
         for (ChestConfig.Chest chest : ChestConfig.get().chests) {
             if (chest.world.equals(world) && inZone(chest.x, chest.y, chest.z) && shown(chest)) {
