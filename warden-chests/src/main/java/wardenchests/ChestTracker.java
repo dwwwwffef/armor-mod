@@ -194,6 +194,10 @@ public final class ChestTracker {
                 // A chest only being scouted need not be walked up to: its timer is read from afar.
                 double stopAt = next.chest() == null
                         ? reach(next.pos(), next.kind().equals("trial") || next.kind().equals("ender")) : 0;
+                // Already that close and still nothing read: walk all the way up.
+                if (client.player.getEyePos().distanceTo(next.centre()) <= stopAt) {
+                    stopAt = 0;
+                }
                 PathFinder.tick(client, next.pos(), stopAt,
                         SIGHTINGS.values().stream().map(Sighting::pos).toList());
             }

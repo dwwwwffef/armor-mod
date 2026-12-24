@@ -27,6 +27,8 @@ import net.minecraft.util.math.BlockPos;
  */
 final class Loot {
     private static final long OPENING = 3000L;
+    private static final long CLOSE_AFTER = 250L;
+    private static final long EMPTY_WAIT = 600L;
     private static long used;
     private static boolean usedInZone;
     private static int chestWindow = -1;
@@ -157,7 +159,8 @@ final class Loot {
             return;
         }
         // Items may arrive a moment after the window, so wait a little before closing it.
-        if (config.autoClose && !config.valuables.isEmpty() && now - Math.max(taken, opened) >= Math.max(600, delay)
+        if (config.autoClose && !config.valuables.isEmpty() && // A quarter of a second after the last take; longer when nothing was taken yet.
+                && (taken > opened ? now - taken >= CLOSE_AFTER : now - opened >= EMPTY_WAIT)
                 && handler.slots.stream().noneMatch(s -> s.inventory != client.player.getInventory()
                         && !s.getStack().isEmpty() && config.valuables.containsKey(key(s.getStack())))) {
             client.player.closeHandledScreen();

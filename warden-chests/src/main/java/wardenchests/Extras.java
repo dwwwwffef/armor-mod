@@ -142,8 +142,16 @@ final class Extras {
                 start = i;
             }
         }
-        for (int i = start + 1; i < Math.min(path.size(), start + 60); i++) {
-            draw.segment(onFloor(path.get(i - 1)), onFloor(path.get(i)), 3, 0xFF00E5FF);
+        // From the feet to the path, then a line with a dot on every block to walk through.
+        Vec3d previous = client.player.getLerpedPos(tickProgress).add(0.0, 0.15, 0.0);
+        for (int i = start; i < Math.min(path.size(), start + 60); i++) {
+            Vec3d at = onFloor(path.get(i));
+            draw.segment(previous, at, 3, 0xFF00E5FF);
+            previous = at;
+            double[] p = draw.screen(at);
+            if (p != null) {
+                context.fill((int) p[0] - 3, (int) p[1] - 3, (int) p[0] + 3, (int) p[1] + 3, 0xFFFFFF00);
+            }
         }
         // The arrow leads along the path, a few blocks ahead, not straight through the walls.
         Vec3d target = path.isEmpty() ? next.centre()

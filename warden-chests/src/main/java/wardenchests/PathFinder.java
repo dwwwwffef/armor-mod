@@ -104,8 +104,8 @@ final class PathFinder {
         // The half block covers standing on slabs; going down covers being in mid-jump.
         BlockPos from = BlockPos.ofFloored(client.player.getX(), client.player.getY() + 0.2, client.player.getZ());
         FLOORS.clear();
-        for (int i = 0; i < 3 && Double.isNaN(floor(world, from)); i++) {
-            from = from.down();
+        if (Double.isNaN(floor(world, from))) {
+            from = besideStart(world, client, from);
         }
         if (world != pathWorld) {
             path = new ArrayList<>();
@@ -126,6 +126,29 @@ final class PathFinder {
         expanded = 0;
         costs.put(from, 0.0);
         open.add(new Node(from, 0.0, away(from)));
+    }
+
+    /** The closest block to stand in next to the player, on the same level before lower ones. */
+    private static BlockPos besideStart(World world, MinecraftClient client, BlockPos at) {
+        for (int down = 0; down <= 3; down++) {
+            BlockPos best = null;
+            double nearest = Double.MAX_VALUE;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos next = at.add(dx, -down, dz);
+                    double x = next.getX() + 0.5 - client.player.getX();
+                    double z = next.getZ() + 0.5 - client.player.getZ();
+                    if (x * x + z * z < nearest && !Double.isNaN(floor(world, next))) {
+                        nearest = x * x + z * z;
+                        best = next;
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
+        }
+        return at;
     }
 
     /** Height counts double: a spot right under the chest is not near it. */
