@@ -19,6 +19,15 @@ public class Config {
     public String potionName = "";
     public List<Effect> potion = new ArrayList<>();
 
+    public boolean storage = false;
+    public boolean cityOnly = true;
+    public int slots = 5;
+    public String command1 = "";
+    public String command2 = "";
+    public List<Chest> chests = new ArrayList<>();
+
+    public record Chest(String world, int x, int y, int z) {}
+
     public record Effect(String id, int amplifier, int duration) {}
 
     private static final Gson GSON = new Gson();

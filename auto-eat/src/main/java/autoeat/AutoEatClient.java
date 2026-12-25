@@ -3,6 +3,9 @@ package autoeat;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.ActionResult;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
@@ -32,6 +35,7 @@ public class AutoEatClient implements ClientModInitializer {
     private int ticks;
     private int cooldown;
     private ClientPlayerEntity owner;
+    private final Storage storage = new Storage();
 
     @Override
     public void onInitializeClient() {
@@ -39,11 +43,26 @@ public class AutoEatClient implements ClientModInitializer {
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.auto_eat.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, category));
 
+        KeyBinding stop = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.auto_eat.stop", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_L, category));
+
+        AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            if (world.isClient() && entity instanceof PlayerEntity) Pvp.start();
+            return ActionResult.PASS;
+        });
+
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             while (menu.wasPressed()) {
                 if (client.currentScreen == null) client.setScreen(new MenuScreen());
             }
+            while (stop.wasPressed()) {
+                storage.stop(client, "нажата клавиша стоп");
+                Config.get().storage = false;
+                Config.save();
+            }
+            Pvp.tick(client);
             tick(client);
+            storage.tick(client, state != State.IDLE);
         });
     }
 
@@ -59,7 +78,7 @@ public class AutoEatClient implements ClientModInitializer {
         switch (state) {
             case IDLE -> {
                 if (cooldown > 0) cooldown--;
-                else start(client, player);
+                else if (!storage.busy()) start(client, player);
             }
             case USING -> {
                 ticks++;

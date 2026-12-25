@@ -50,7 +50,8 @@ public class MenuScreen extends Screen {
                 () -> c.drinkIfMissing = !c.drinkIfMissing);
         button(x, y + 120, 98, "Голод -1", () -> c.hunger = Math.max(1, c.hunger - 1));
         button(x + 102, y + 120, 98, "Голод +1", () -> c.hunger = Math.min(19, c.hunger + 1));
-        button(x, y + 144, 200, "Готово", this::close);
+        button(x, y + 144, 98, "Склад…", () -> client.setScreen(new StorageScreen(this)));
+        button(x + 102, y + 144, 98, "Готово", this::close);
     }
 
     private void button(int x, int y, int w, String label, Runnable action) {
