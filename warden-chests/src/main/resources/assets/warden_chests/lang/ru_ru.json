@@ -2,5 +2,7 @@
   "key.category.warden_chests.main": "Сундуки Вардена",
   "key.warden_chests.menu": "Открыть настройки",
   "key.warden_chests.home": "Домой",
-  "key.warden_chests.warden": "На вардена"
+  "key.warden_chests.warden": "На вардена",
+  "key.warden_chests.record": "Запись маршрута (старт/стоп)",
+  "key.warden_chests.path": "Показать записанный маршрут"
 }

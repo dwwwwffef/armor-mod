@@ -74,6 +74,10 @@ public final class ChestConfig {
 
     public boolean trails = true; // remember the ways walked and draw the path along them
 
+    public boolean hints = true; // warnings about hunger, health and effects
+    public int lowFood = 14; // of 20
+    public float lowHealth = 12; // of 20, two to a heart
+
     public String homeCommand = "/home home";
     public String wardenCommand = "/warp warden";
 

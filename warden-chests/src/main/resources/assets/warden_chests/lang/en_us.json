@@ -2,5 +2,7 @@
   "key.category.warden_chests.main": "Warden Chests",
   "key.warden_chests.menu": "Open settings",
   "key.warden_chests.home": "Go home",
-  "key.warden_chests.warden": "Go to the warden city"
+  "key.warden_chests.warden": "Go to the warden city",
+  "key.warden_chests.record": "Record path (start/stop)",
+  "key.warden_chests.path": "Show recorded path"
 }
