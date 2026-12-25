@@ -40,6 +40,7 @@ final class Storage {
     private boolean startRun;     // идёт стартовый круг: открываем все склады
     private boolean died;         // после возрождения начать круг заново
     private int deadTicks;
+    private ClientPlayerEntity lastPlayer;
     private Vec3d from = Vec3d.ZERO;
 
     private record Stop(BlockPos pos, boolean base) {}
@@ -137,6 +138,12 @@ final class Storage {
             if (state != State.IDLE) stop(client, null);
             return;
         }
+        // мгновенное возрождение: мёртвого игрока уже заменил новый, но у старого здоровье 0
+        if (lastPlayer != null && lastPlayer != player && lastPlayer.getHealth() <= 0 && c.storage) {
+            if (state != State.IDLE) stop(client, null);
+            died = true;
+        }
+        lastPlayer = player;
         if (!player.isAlive()) {
             if (state != State.IDLE) stop(client, null);
             if (c.storage) {
