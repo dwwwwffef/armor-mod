@@ -26,6 +26,13 @@ import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
+import java.util.concurrent.ThreadLocalRandom;
+import net.minecraft.world.RaycastContext;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.Hand;
+import net.minecraft.client.network.ClientPlayerEntity;
 
 /**
  * Takes the remembered items out of a chest, one stack at a time. It only works in a window that
@@ -41,6 +48,12 @@ final class Loot {
     private static boolean windowInZone;
     private static BlockPos usedPos;
     private static BlockPos windowPos;
+    private static boolean usedByMod;
+    private static boolean windowByMod; // opened by the mod itself, so it closes it too
+    /** Since when each ready chest has been in view, and how long to wait before opening it. */
+    private static final Map<BlockPos, long[]> IN_VIEW = new HashMap<>();
+    /** Chests already opened: {their readyAt then, when}. */
+    private static final Map<BlockPos, long[]> OPENED = new HashMap<>();
     private static long taken;
     private static long opened;
     /** How often each slot has been tried: a full inventory must not mean clicking forever. */
@@ -56,6 +69,7 @@ final class Loot {
                 Block block = world.getBlockState(pos).getBlock();
                 if (block instanceof AbstractChestBlock<?> || block instanceof BarrelBlock) {
                     used = System.currentTimeMillis();
+                    usedByMod = false;
                     usedPos = pos;
                     usedInZone = ChestTracker.inZone(pos.getX(), pos.getY(), pos.getZ());
                 }
@@ -72,6 +86,8 @@ final class Loot {
                 chestWindow = window;
                 windowInZone = usedInZone;
                 windowPos = usedPos;
+                windowByMod = usedByMod;
+                usedByMod = false;
                 TRIES.clear();
                 opened = System.currentTimeMillis();
             }
@@ -188,13 +204,14 @@ final class Loot {
 
     private static void tick(MinecraftClient client) {
         ChestConfig config = ChestConfig.get();
+        openReady(client);
         if (!config.warden || client.player == null
                 || !(client.currentScreen instanceof GenericContainerScreen screen)
                 || screen.getScreenHandler().syncId != chestWindow) {
             return;
         }
         boolean storage = isStorage(client);
-        if (!storage && (!config.autoLoot || !windowInZone)) {
+        if (!storage && (!windowByMod && !config.autoLoot || !windowInZone)) {
             return;
         }
         long now = System.currentTimeMillis();
@@ -209,7 +226,7 @@ final class Loot {
             boolean mine = slot.inventory == client.player.getInventory();
             // Putting away takes from the inventory, never from the hotbar; looting takes from the chest.
             boolean wrongSide = storage ? !mine || !main(slot) : mine;
-            if (wrongSide || stack.isEmpty() || !config.valuables.containsKey(key(stack))
+            if (wrongSide || stack.isEmpty() || !(storage ? config.valuables.containsKey(key(stack)) : wanted(stack))
                     || TRIES.getOrDefault(slot.id, 0) >= 3) {
                 continue;
             }
@@ -224,12 +241,69 @@ final class Loot {
             return;
         }
         // Items may arrive a moment after the window, so wait a little before closing it.
-        if (!storage && config.autoClose && !config.valuables.isEmpty()
-                // A quarter of a second after the last take; longer when nothing was taken yet.
-                && (taken > opened ? now - taken >= CLOSE_AFTER : now - opened >= EMPTY_WAIT)
+        boolean done = (taken > opened ? now - taken >= CLOSE_AFTER : now - opened >= EMPTY_WAIT)
                 && handler.slots.stream().noneMatch(s -> s.inventory != client.player.getInventory()
-                        && !s.getStack().isEmpty() && config.valuables.containsKey(key(s.getStack())))) {
+                        && !s.getStack().isEmpty() && wanted(s.getStack()));
+        // A chest the mod opened is also left when nothing more can be taken (a full inventory).
+        boolean stuck = windowByMod && now - Math.max(taken, opened) >= 2000;
+        if (!storage && (stuck || done && (windowByMod || config.autoClose && !config.valuables.isEmpty()))) {
             client.player.closeHandledScreen();
+        }
+    }
+
+    /** What gets taken out of a chest: the remembered valuables, and keys always. */
+    private static boolean wanted(ItemStack stack) {
+        return ChestConfig.get().valuables.containsKey(key(stack)) || Route.keyKind(stack) != 0;
+    }
+
+    /**
+     * Opens an ordinary chest or barrel of the city that is ready, in view and within reach, a
+     * second and a half to two seconds after it got so. Trial chests are left to the player.
+     */
+    private static void openReady(MinecraftClient client) {
+        ChestConfig config = ChestConfig.get();
+        ClientPlayerEntity player = client.player;
+        if (!config.warden || !config.autoOpen || !config.zone || player == null || client.world == null
+                || client.currentScreen != null || player.isSneaking()) {
+            IN_VIEW.clear();
+            return;
+        }
+        String world = ChestTracker.worldKey(client);
+        long now = System.currentTimeMillis();
+        Vec3d eye = player.getEyePos();
+        for (ChestConfig.Chest chest : config.chests) {
+            BlockPos pos = new BlockPos(chest.x, chest.y, chest.z);
+            Vec3d centre = Vec3d.ofCenter(pos);
+            if (!chest.world.equals(world) || chest.trial || "ender".equals(chest.kind) || chest.open
+                    || !ChestTracker.lootable(chest) || eye.distanceTo(centre) > 6
+                    || !ChestTracker.inZone(chest.x, chest.y, chest.z)
+                    || config.trialSpots.contains(ChestConfig.spot(chest.x, chest.y, chest.z))) {
+                IN_VIEW.remove(pos);
+                continue;
+            }
+            long[] before = OPENED.get(pos);
+            if (before != null && Math.abs(before[0] - chest.readyAt) < 5000 && now - before[1] < 5 * 60_000L) {
+                continue;
+            }
+            // In view: ahead of the eyes, nothing in between, and close enough to use.
+            BlockHitResult hit = client.world.raycast(new RaycastContext(eye, centre,
+                    RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, player));
+            boolean seen = centre.subtract(eye).normalize().dotProduct(player.getRotationVec(1.0F)) > 0.7
+                    && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos)
+                    && eye.distanceTo(hit.getPos()) <= player.getBlockInteractionRange();
+            if (!seen) {
+                IN_VIEW.remove(pos);
+                continue;
+            }
+            long[] since = IN_VIEW.computeIfAbsent(pos,
+                    p -> new long[] {now, 1500 + ThreadLocalRandom.current().nextInt(500)});
+            if (now - since[0] >= since[1]) {
+                IN_VIEW.remove(pos);
+                OPENED.put(pos, new long[] {chest.readyAt, now});
+                client.interactionManager.interactBlock(player, Hand.MAIN_HAND, hit);
+                usedByMod = true; // after the call: using a block marks it as the player's
+                return;
+            }
         }
     }
 
@@ -252,6 +326,8 @@ final class Loot {
         }
         ItemStack stack = from.getStack();
         List<Slot> targets = new ArrayList<>();
+        // Trial keys go to the third hotbar slot, ominous ones to the fourth, if it can take them.
+        int key = Route.keyKind(stack);
         // Half-full stacks of the same item first, then empty places.
         for (Slot slot : handler.slots) {
             if (slot.inventory == client.player.getInventory() && main(slot) && !slot.getStack().isEmpty()
@@ -267,6 +343,16 @@ final class Loot {
         }
         targets.sort(Comparator.<Slot>comparingInt(s -> s.getStack().isEmpty() ? 1 : 0)
                 .thenComparingInt(Slot::getIndex));
+        if (key != 0) {
+            for (Slot slot : handler.slots) {
+                if (slot.inventory == client.player.getInventory() && slot.getIndex() == key + 1
+                        && (slot.getStack().isEmpty()
+                                || ItemStack.areItemsAndComponentsEqual(slot.getStack(), stack)
+                                && slot.getStack().getCount() < slot.getStack().getMaxCount())) {
+                    targets.add(0, slot);
+                }
+            }
+        }
         if (targets.isEmpty()) {
             return false;
         }

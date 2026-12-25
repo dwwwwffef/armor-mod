@@ -59,6 +59,8 @@ public final class ChestConfig {
     /** Chests the valuables are put into ("world@x,y,z"), both halves of a double one. */
     public java.util.Set<String> storages = new java.util.HashSet<>();
 
+    public boolean autoOpen = false; // open ready ordinary chests in view by itself
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }

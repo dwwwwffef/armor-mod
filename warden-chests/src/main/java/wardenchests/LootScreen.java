@@ -28,7 +28,7 @@ public final class LootScreen extends Screen {
     }
 
     private int perPage() {
-        return Math.max(1, (height - 84) / ROW);
+        return Math.max(1, (height - 108) / ROW);
     }
 
     private int pages() {
@@ -49,13 +49,17 @@ public final class LootScreen extends Screen {
             b.setMessage(closeLabel());
         }).dimensions(left + 102, 22, 84, 20).build());
         addDrawableChild(new DelaySlider(left + 188, 22, 92));
+        addDrawableChild(ButtonWidget.builder(openLabel(), b -> {
+            c.autoOpen = !c.autoOpen;
+            b.setMessage(openLabel());
+        }).dimensions(left, 46, 280, 20).build());
         List<Map.Entry<String, String>> items = items();
         for (int i = 0; i < perPage() && page * perPage() + i < items.size(); i++) {
             String key = items.get(page * perPage() + i).getKey();
             addDrawableChild(ButtonWidget.builder(Text.literal("§cУбрать"), b -> {
                 c.valuables.remove(key);
                 clearAndInit();
-            }).dimensions(left + 222, 48 + i * ROW, 58, 20).build());
+            }).dimensions(left + 222, 72 + i * ROW, 58, 20).build());
         }
         int y = height - 26;
         button("<", left, y, 30, () -> {
@@ -75,6 +79,10 @@ public final class LootScreen extends Screen {
             clearAndInit();
         });
         button("Назад", left + 222, y, 58, this::close);
+    }
+
+    private static Text openLabel() {
+        return Text.literal("Самому открывать готовые обычные: " + (ChestConfig.get().autoOpen ? "§aда" : "§cнет"));
     }
 
     private static Text closeLabel() {
@@ -118,11 +126,11 @@ public final class LootScreen extends Screen {
                 width / 2, 8, 0xFFFFFFFF);
         if (items.isEmpty()) {
             context.drawCenteredTextWithShadow(textRenderer,
-                    Text.literal("Пусто: открой сундук и нажми «Запомнить всё»"), width / 2, 56, 0xFFAAAAAA);
+                    Text.literal("Пусто: открой сундук и нажми «Запомнить всё»"), width / 2, 80, 0xFFAAAAAA);
         }
         for (int i = 0; i < perPage() && page * perPage() + i < items.size(); i++) {
             Map.Entry<String, String> item = items.get(page * perPage() + i);
-            int top = 48 + i * ROW;
+            int top = 72 + i * ROW;
             Identifier id = Identifier.tryParse(item.getKey().substring(0, item.getKey().indexOf('|')));
             if (id != null) {
                 context.drawItem(new ItemStack(Registries.ITEM.get(id)), left, top + 2);

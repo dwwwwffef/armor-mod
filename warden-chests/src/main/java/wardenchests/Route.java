@@ -79,29 +79,27 @@ final class Route {
             if (stack.isEmpty()) {
                 continue;
             }
-            String name = stack.getName().getString().toLowerCase(Locale.ROOT);
-            boolean key = name.contains("ключ");
-            if (stack.isOf(Items.OMINOUS_TRIAL_KEY) || key && name.contains("злове")) {
+            int key = keyKind(stack);
+            if (key == 2) {
                 ominousKeys += stack.getCount();
-            } else if (stack.isOf(Items.TRIAL_KEY) || key && (name.contains("испытан") || name.contains("trial") || name.contains("триал"))) {
+            } else if (key == 1) {
                 trialKeys += stack.getCount();
             }
         }
     }
 
-    /** Invisible players are left out: they are meant not to be seen. */
-    private static void watchPlayers(MinecraftClient client, long now) {
-        for (PlayerEntity player : client.world.getPlayers()) {
-            if (player != client.player && !player.isInvisible() && !player.isSpectator()) {
-                PLAYERS.put(player.getId(),
-                        new Seen(new Vec3d(player.getX(), player.getY(), player.getZ()), now));
-            }
+    /** 1 for a trial key, 2 for an ominous one, 0 for anything else. */
+    static int keyKind(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return 0;
         }
-        PLAYERS.values().removeIf(s -> now - s.time() > 15_000L);
-    }
-
-    private static long playersBy(Target t) {
-        return PLAYERS.values().stream().filter(s -> s.pos().distanceTo(t.centre()) <= 12).count();
+        String name = stack.getName().getString().toLowerCase(Locale.ROOT);
+        boolean key = name.contains("ключ");
+        if (stack.isOf(Items.OMINOUS_TRIAL_KEY) || key && name.contains("злове")) {
+            return 2;
+        }
+        return stack.isOf(Items.TRIAL_KEY)
+                || key && (name.contains("испытан") || name.contains("trial") || name.contains("триал")) ? 1 : 0;
     }
 
     private static boolean shown(String kind) {
