@@ -60,6 +60,7 @@ public final class ChestConfig {
     public java.util.Set<String> storages = new java.util.HashSet<>();
 
     public boolean autoOpen = false; // open ready ordinary chests in view by itself
+    public boolean autoTurn = false; // turn towards such a chest, 45 to 60 degrees a second
 
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;

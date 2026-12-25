@@ -348,6 +348,11 @@ public final class ChestTracker {
     /** Chests whose timer did not show from afar. */
     private static final java.util.Set<BlockPos> WALK_UP = new java.util.HashSet<>();
 
+    /** Whether a timer or trial label hung over the chest on the last scan. */
+    static boolean hasHologram(BlockPos pos) {
+        return labelledBefore.contains(pos);
+    }
+
     private static boolean isTrialSpot(BlockPos pos) {
         return ChestConfig.get().trialSpots.contains(ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ()));
     }

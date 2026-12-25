@@ -52,7 +52,11 @@ public final class LootScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(openLabel(), b -> {
             c.autoOpen = !c.autoOpen;
             b.setMessage(openLabel());
-        }).dimensions(left, 46, 280, 20).build());
+        }).dimensions(left, 46, 170, 20).build());
+        addDrawableChild(ButtonWidget.builder(turnLabel(), b -> {
+            c.autoTurn = !c.autoTurn;
+            b.setMessage(turnLabel());
+        }).dimensions(left + 172, 46, 108, 20).build());
         List<Map.Entry<String, String>> items = items();
         for (int i = 0; i < perPage() && page * perPage() + i < items.size(); i++) {
             String key = items.get(page * perPage() + i).getKey();
@@ -82,7 +86,11 @@ public final class LootScreen extends Screen {
     }
 
     private static Text openLabel() {
-        return Text.literal("Самому открывать готовые обычные: " + (ChestConfig.get().autoOpen ? "§aда" : "§cнет"));
+        return Text.literal("Открывать готовые: " + (ChestConfig.get().autoOpen ? "§aда" : "§cнет"));
+    }
+
+    private static Text turnLabel() {
+        return Text.literal("Поворот: " + (ChestConfig.get().autoTurn ? "§aда" : "§cнет"));
     }
 
     private static Text closeLabel() {

@@ -26,6 +26,7 @@ import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.world.RaycastContext;
 import net.minecraft.util.math.Vec3d;
@@ -50,8 +51,11 @@ final class Loot {
     private static BlockPos windowPos;
     private static boolean usedByMod;
     private static boolean windowByMod; // opened by the mod itself, so it closes it too
-    /** Since when each ready chest has been in view, and how long to wait before opening it. */
-    private static final Map<BlockPos, long[]> IN_VIEW = new HashMap<>();
+    /** Since when each ready chest has had no timer over it. */
+    private static final Map<BlockPos, Long> BARE = new HashMap<>();
+    private static final long AFTER_TIMER = 250L; // the hologram must stay gone, not just blink
+    private static BlockPos turningTo;
+    private static float turnSpeed; // degrees a second
     /** Chests already opened: {their readyAt then, when}. */
     private static final Map<BlockPos, long[]> OPENED = new HashMap<>();
     private static long taken;
@@ -257,54 +261,87 @@ final class Loot {
     }
 
     /**
-     * Opens an ordinary chest or barrel of the city that is ready, in view and within reach, a
-     * second and a half to two seconds after it got so. Trial chests are left to the player.
+     * Opens an ordinary chest or barrel of the city once the timer over it is gone, if it is in
+     * view and within reach; with turning on, looks towards it first. Trial chests are left to
+     * the player.
      */
     private static void openReady(MinecraftClient client) {
         ChestConfig config = ChestConfig.get();
         ClientPlayerEntity player = client.player;
         if (!config.warden || !config.autoOpen || !config.zone || player == null || client.world == null
                 || client.currentScreen != null || player.isSneaking()) {
-            IN_VIEW.clear();
+            BARE.clear();
+            turningTo = null;
             return;
         }
         String world = ChestTracker.worldKey(client);
         long now = System.currentTimeMillis();
         Vec3d eye = player.getEyePos();
+        Vec3d look = player.getRotationVec(1.0F);
+        ChestConfig.Chest best = null;
+        BlockHitResult bestHit = null;
+        double bestAhead = -2;
         for (ChestConfig.Chest chest : config.chests) {
             BlockPos pos = new BlockPos(chest.x, chest.y, chest.z);
             Vec3d centre = Vec3d.ofCenter(pos);
             if (!chest.world.equals(world) || chest.trial || "ender".equals(chest.kind) || chest.open
-                    || !ChestTracker.lootable(chest) || eye.distanceTo(centre) > 6
+                    || !ChestTracker.lootable(chest) || ChestTracker.hasHologram(pos) || eye.distanceTo(centre) > 6
                     || !ChestTracker.inZone(chest.x, chest.y, chest.z)
                     || config.trialSpots.contains(ChestConfig.spot(chest.x, chest.y, chest.z))) {
-                IN_VIEW.remove(pos);
+                BARE.remove(pos);
                 continue;
             }
+            long since = BARE.computeIfAbsent(pos, p -> now);
             long[] before = OPENED.get(pos);
-            if (before != null && Math.abs(before[0] - chest.readyAt) < 5000 && now - before[1] < 5 * 60_000L) {
+            if (now - since < AFTER_TIMER
+                    || before != null && Math.abs(before[0] - chest.readyAt) < 5000 && now - before[1] < 5 * 60_000L) {
                 continue;
             }
-            // In view: ahead of the eyes, nothing in between, and close enough to use.
+            // Nothing in between and close enough to use.
             BlockHitResult hit = client.world.raycast(new RaycastContext(eye, centre,
                     RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, player));
-            boolean seen = centre.subtract(eye).normalize().dotProduct(player.getRotationVec(1.0F)) > 0.7
-                    && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos)
-                    && eye.distanceTo(hit.getPos()) <= player.getBlockInteractionRange();
-            if (!seen) {
-                IN_VIEW.remove(pos);
+            if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)
+                    || eye.distanceTo(hit.getPos()) > player.getBlockInteractionRange()) {
                 continue;
             }
-            long[] since = IN_VIEW.computeIfAbsent(pos,
-                    p -> new long[] {now, 1500 + ThreadLocalRandom.current().nextInt(500)});
-            if (now - since[0] >= since[1]) {
-                IN_VIEW.remove(pos);
-                OPENED.put(pos, new long[] {chest.readyAt, now});
-                client.interactionManager.interactBlock(player, Hand.MAIN_HAND, hit);
-                usedByMod = true; // after the call: using a block marks it as the player's
-                return;
+            double ahead = centre.subtract(eye).normalize().dotProduct(look);
+            // Without turning only what is already in front counts.
+            if ((config.autoTurn || ahead > 0.7) && (ahead > bestAhead || pos.equals(turningTo))) {
+                best = chest;
+                bestHit = hit;
+                bestAhead = pos.equals(turningTo) ? 2 : ahead;
             }
         }
+        if (best == null) {
+            turningTo = null;
+            return;
+        }
+        BlockPos pos = bestHit.getBlockPos();
+        if (config.autoTurn && !turnTowards(player, pos, Vec3d.ofCenter(pos).subtract(eye))) {
+            return;
+        }
+        turningTo = null;
+        OPENED.put(pos, new long[] {best.readyAt, now});
+        client.interactionManager.interactBlock(player, Hand.MAIN_HAND, bestHit);
+        usedByMod = true; // after the call: using a block marks it as the player's
+    }
+
+    /** One tick of turning; true once the chest is straight ahead. */
+    private static boolean turnTowards(ClientPlayerEntity player, BlockPos pos, Vec3d to) {
+        if (!pos.equals(turningTo)) {
+            turningTo = pos;
+            turnSpeed = 45.0F + ThreadLocalRandom.current().nextFloat() * 15.0F;
+        }
+        float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+        float pitch = (float) -Math.toDegrees(Math.atan2(to.y, Math.hypot(to.x, to.z)));
+        float dy = MathHelper.wrapDegrees(yaw - player.getYaw());
+        float dp = pitch - player.getPitch();
+        double left = Math.hypot(dy, dp);
+        float step = turnSpeed / 20.0F; // twenty ticks a second
+        float part = left <= step ? 1.0F : (float) (step / left);
+        player.setYaw(player.getYaw() + dy * part);
+        player.setPitch(player.getPitch() + dp * part);
+        return left <= step;
     }
 
     /** The three rows of the inventory above the hotbar. */
