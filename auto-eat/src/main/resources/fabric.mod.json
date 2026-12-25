@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "auto_eat",
+  "version": "1.0.0",
+  "name": "Auto Eat",
+  "description": "Auto eating and potion drinking. Press K for settings.",
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": { "client": ["autoeat.AutoEatClient"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "~1.21.11", "java": ">=21", "fabric-api": "*" }
+}

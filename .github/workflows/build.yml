@@ -17,6 +17,7 @@ jobs:
           gradle build --no-daemon
           gradle -p warden-chests build --no-daemon
           gradle -p pvp-helper build --no-daemon
+          gradle -p auto-eat build --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: mod-jar
@@ -29,3 +30,7 @@ jobs:
         with:
           name: pvp-jar
           path: pvp-helper/build/libs/*.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: auto-eat-jar
+          path: auto-eat/build/libs/*.jar
