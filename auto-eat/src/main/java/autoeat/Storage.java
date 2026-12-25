@@ -38,6 +38,8 @@ final class Storage {
     private boolean wasEnabled;   // чтобы заметить включение (и запуск игры)
     private boolean startPending; // нужен стартовый круг
     private boolean startRun;     // идёт стартовый круг: открываем все склады
+    private boolean died;         // после возрождения начать круг заново
+    private int deadTicks;
     private Vec3d from = Vec3d.ZERO;
 
     private record Stop(BlockPos pos, boolean base) {}
@@ -131,20 +133,37 @@ final class Storage {
     void tick(MinecraftClient client, boolean eating) {
         ClientPlayerEntity player = client.player;
         Config c = Config.get();
-        if (player == null || client.world == null || !player.isAlive()) {
+        if (player == null || client.world == null) {
             if (state != State.IDLE) stop(client, null);
             return;
         }
+        if (!player.isAlive()) {
+            if (state != State.IDLE) stop(client, null);
+            if (c.storage) {
+                died = true;
+                // через 2 секунды жмём «Возродиться», потом раз в 5 секунд, если не вышло
+                if (++deadTicks % 100 == 40) player.requestRespawn();
+            }
+            return;
+        }
+        deadTicks = 0;
         if (!c.storage) {
             if (state != State.IDLE) stop(client, null);
             wasEnabled = false;
             startPending = false;
+            died = false;
             return;
         }
         if (!wasEnabled) {
             wasEnabled = true;
             startPending = true;
             cooldown = 60; // 3 секунды на прогрузку мира
+        }
+        if (died) {
+            died = false;
+            startPending = true;
+            cooldown = 100; // 5 секунд на спавне, чтобы всё прогрузилось
+            say(client, "Умер: начинаю круг заново");
         }
         if (busy()) {
             if (Pvp.hitByPlayer(player)) {
