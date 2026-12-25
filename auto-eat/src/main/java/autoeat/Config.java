@@ -26,6 +26,11 @@ public class Config {
     public String command2 = "";
     public List<Chest> chests = new ArrayList<>();
 
+    public List<Chest> baseChests = new ArrayList<>(); // откуда брать еду и зелья
+    public List<Chest> fullChests = new ArrayList<>(); // заполненные склады
+    public int foodTarget = 16;
+    public int potionTarget = 3;
+
     public record Chest(String world, int x, int y, int z) {}
 
     public record Effect(String id, int amplifier, int duration) {}

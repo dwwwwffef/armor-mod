@@ -66,14 +66,17 @@ final class Walker {
         double dx = next.getX() + 0.5 - player.getX();
         double dz = next.getZ() + 0.5 - player.getZ();
         double flat = Math.sqrt(dx * dx + dz * dz);
-        player.setYaw((float) (MathHelper.atan2(dz, dx) * 180 / Math.PI) - 90f);
-        player.setPitch(10f);
-        client.options.forwardKey.setPressed(flat > 0.15);
+        float yaw = (float) (MathHelper.atan2(dz, dx) * 180 / Math.PI) - 90f;
+        Aim.turn(player, yaw, 10f);
+        float error = Math.abs(MathHelper.wrapDegrees(yaw - player.getYaw()));
+        // при медленном повороте идём только когда смотрим куда надо, иначе будем кружить
+        boolean forward = flat > 0.15 && error < (flat > 1.2 ? 25f : 8f);
+        client.options.forwardKey.setPressed(forward);
         client.options.jumpKey.setPressed(player.isTouchingWater()
-                || next.getY() > player.getY() + 0.6 && flat < 1.4);
+                || forward && next.getY() > player.getY() + 0.6 && flat < 1.4);
 
         // раз в 2 секунды проверяем, что не застряли
-        if (++stuck >= 40) {
+        if (++stuck >= 60) {
             Vec3d now = new Vec3d(player.getX(), player.getY(), player.getZ());
             if (now.distanceTo(last) < 1.0) {
                 path = null;

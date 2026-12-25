@@ -27,8 +27,8 @@ final class Storage {
 
     private State state = State.IDLE;
     private final Walker walker = new Walker();
-    private List<BlockPos> chests = new ArrayList<>();
-    private int chest;
+    private final List<Stop> stops = new ArrayList<>();
+    private int stop;
     private int ticks;
     private int tries;
     private int idle;
@@ -36,6 +36,8 @@ final class Storage {
     private int cooldown;
     private int arrived;
     private Vec3d from = Vec3d.ZERO;
+
+    private record Stop(BlockPos pos, boolean base) {}
 
     /** Пока true, авто-еда не вмешивается. */
     boolean busy() {
@@ -82,6 +84,63 @@ final class Storage {
         return count;
     }
 
+    private static int food(ClientPlayerEntity player) {
+        int count = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = player.getInventory().getStack(i);
+            if (Registries.ITEM.getId(s.getItem()).toString().equals(Config.get().foodId)) count += s.getCount();
+        }
+        return count;
+    }
+
+    private static int potions(ClientPlayerEntity player) {
+        int count = 0;
+        for (int i = 0; i < 36; i++) {
+            if (isPotion(player.getInventory().getStack(i))) count++;
+        }
+        return count;
+    }
+
+    private static boolean isPotion(ItemStack stack) {
+        Config c = Config.get();
+        return !c.potion.isEmpty() && stack.isOf(Items.POTION) && AutoEatClient.effectsOf(stack).equals(c.potion);
+    }
+
+    private static boolean wantsFood() {
+        return Config.get().autoEat && !Config.get().foodId.isEmpty();
+    }
+
+    private static boolean wantsPotion() {
+        return Config.get().autoDrink && !Config.get().potion.isEmpty();
+    }
+
+    /** Еда или зелье кончились совсем: пора на базу. */
+    private static boolean ranOut(ClientPlayerEntity player) {
+        return !Config.get().baseChests.isEmpty()
+                && (wantsFood() && food(player) == 0 || wantsPotion() && potions(player) == 0);
+    }
+
+    private static boolean needRestock(ClientPlayerEntity player) {
+        Config c = Config.get();
+        return wantsFood() && food(player) < c.foodTarget || wantsPotion() && potions(player) < c.potionTarget;
+    }
+
+    /** Остались ли свободные (не отмеченные полными) склады. */
+    private static boolean hasStorage(Config c) {
+        return c.chests.stream().anyMatch(chest -> !c.fullChests.contains(chest));
+    }
+
+    private static void markIfFull(MinecraftClient client, GenericContainerScreenHandler handler, BlockPos pos) {
+        for (int i = 0; i < handler.getRows() * 9; i++) {
+            if (handler.slots.get(i).getStack().isEmpty()) return;
+        }
+        Config.Chest chest = new Config.Chest(worldKey(client), pos.getX(), pos.getY(), pos.getZ());
+        if (!Config.get().fullChests.contains(chest)) {
+            Config.get().fullChests.add(chest);
+            Config.save();
+        }
+    }
+
     static String worldKey(MinecraftClient client) {
         return client.world.getRegistryKey().getValue().toString();
     }
@@ -112,9 +171,11 @@ final class Storage {
         switch (state) {
             case IDLE -> {
                 if (cooldown > 0) cooldown--;
-                else if (occupied(player) >= c.slots && (!c.cityOnly || Pvp.inCity(player))) {
-                    if (c.command1.isBlank() || c.chests.isEmpty()) {
+                else if ((occupied(player) >= c.slots || ranOut(player)) && (!c.cityOnly || Pvp.inCity(player))) {
+                    if (c.command1.isBlank() || c.chests.isEmpty() && c.baseChests.isEmpty()) {
                         fail(client, "задай команду и сундуки в меню");
+                    } else if (occupied(player) >= c.slots && !hasStorage(c)) {
+                        fail(client, "все склады заполнены или не назначены");
                     } else {
                         next(State.WAIT_PVP);
                     }
@@ -122,7 +183,7 @@ final class Storage {
             }
             case WAIT_PVP -> {
                 if (Pvp.seconds() > 0) {
-                    say(client, "Инвентарь полон, жду конца ПВП: " + Pvp.seconds() + "с");
+                    say(client, "Пора на базу, жду конца ПВП: " + Pvp.seconds() + "с");
                 } else if (!eating && client.currentScreen == null) {
                     from = new Vec3d(player.getX(), player.getY(), player.getZ());
                     arrived = 0;
@@ -135,9 +196,8 @@ final class Storage {
                 double moved = from.distanceTo(new Vec3d(player.getX(), player.getY(), player.getZ()));
                 if (arrived == 0 && (moved > 8 || ticks > 300)) arrived = ticks;
                 if (arrived > 0 && ticks - arrived >= 60) {
-                    chests = nearbyChests(client, c);
-                    chest = 0;
-                    if (chests.isEmpty()) fail(client, "после команды рядом нет твоих сундуков");
+                    plan(client, c);
+                    if (stops.isEmpty()) fail(client, "после команды рядом нет подходящих сундуков");
                     else startWalk(client);
                 }
             }
@@ -146,7 +206,7 @@ final class Storage {
                     Walker.release(client);
                     return;
                 }
-                Walker.Result result = walker.tick(client, chests.get(chest));
+                Walker.Result result = walker.tick(client, stops.get(stop).pos());
                 if (result == Walker.Result.ARRIVED) {
                     tries = 0;
                     next(State.OPEN);
@@ -156,16 +216,18 @@ final class Storage {
                 }
             }
             case OPEN -> {
-                BlockPos pos = chests.get(chest);
+                Stop now = stops.get(stop);
+                BlockPos pos = now.pos();
                 if (player.currentScreenHandler instanceof GenericContainerScreenHandler) {
                     idle = 0;
-                    lastCount = occupied(player);
+                    lastCount = progress(player, now);
                     next(State.DEPOSIT);
                     return;
                 }
                 if (client.currentScreen != null) return;
-                lookAt(player, Vec3d.ofCenter(pos));
-                if (ticks % 30 == 10) {
+                float left = lookAt(player, Vec3d.ofCenter(pos));
+                // открываем только когда уже смотрим на сундук
+                if (left < 1f && ticks % 20 == 10) {
                     if (++tries > 3 || !(client.world.getBlockEntity(pos) instanceof LootableContainerBlockEntity)) {
                         next(State.NEXT);
                         return;
@@ -174,53 +236,86 @@ final class Storage {
                     Direction side = Direction.getFacing(eye.x, eye.y, eye.z);
                     client.interactionManager.interactBlock(player, Hand.MAIN_HAND,
                             new BlockHitResult(Vec3d.ofCenter(pos), side, pos, false));
+                } else if (ticks > 200) {
+                    next(State.NEXT);
                 }
             }
             case DEPOSIT -> {
+                Stop now = stops.get(stop);
                 if (!(player.currentScreenHandler instanceof GenericContainerScreenHandler handler)) {
                     next(State.NEXT);
                     return;
                 }
-                int count = occupied(player);
-                if (count < lastCount) idle = 0;
+                if (ticks < 5) return; // ждём содержимое сундука
+                int count = progress(player, now);
+                if (count != lastCount) idle = 0;
                 else idle++;
                 lastCount = count;
+                boolean done = now.base() ? !needRestock(player) : occupied(player) == 0;
                 // 3 секунды максимум; если 1 секунду ничего не перемещается, закрываем раньше
-                if (ticks >= 60 || idle >= 20 || count == 0) {
+                if (ticks >= 60 || idle >= 20 || done) {
+                    if (!now.base()) markIfFull(client, handler, now.pos());
                     player.closeHandledScreen();
                     next(State.NEXT);
                     return;
                 }
-                if (ticks >= 5 && ticks % 2 == 0) {
-                    int start = handler.getRows() * 9; // дальше идут 27 слотов инвентаря, потом хотбар
-                    for (int i = start; i < start + 27; i++) {
-                        ItemStack stack = handler.slots.get(i).getStack();
-                        if (!stack.isEmpty() && !keep(stack) && fits(handler, stack)) {
-                            client.interactionManager.clickSlot(handler.syncId, i, 0,
-                                    SlotActionType.QUICK_MOVE, player);
-                            break;
-                        }
-                    }
+                if (ticks % 3 != 0) return;
+                int slot = now.base() ? slotToTake(player, handler) : slotToPut(handler);
+                if (slot >= 0) {
+                    client.interactionManager.clickSlot(handler.syncId, slot, 0, SlotActionType.QUICK_MOVE, player);
                 }
             }
             case NEXT -> {
                 if (ticks < 10) return;
-                if (occupied(player) > 0 && chest + 1 < chests.size()) {
-                    chest++;
-                    startWalk(client);
-                    return;
+                // пропускаем сундуки, которые уже не нужны
+                while (++stop < stops.size()) {
+                    if (stops.get(stop).base() ? needRestock(player) : occupied(player) > 0) {
+                        startWalk(client);
+                        return;
+                    }
                 }
                 int left = occupied(player);
+                boolean empty = ranOut(player);
                 if (!c.command2.isBlank()) command(client, c.command2);
                 walker.reset(client);
                 if (left >= c.slots) fail(client, "не всё влезло, осталось слотов: " + left);
+                else if (empty) fail(client, "на базе нет еды или зелий");
                 else {
                     state = State.IDLE;
                     cooldown = 200;
-                    say(client, "§aВещи сложены");
+                    say(client, "§aГотово");
                 }
             }
         }
+    }
+
+    /** Меняется, пока предметы перемещаются. */
+    private static int progress(ClientPlayerEntity player, Stop now) {
+        return now.base() ? food(player) + potions(player) : occupied(player);
+    }
+
+    /** Слот инвентаря, который надо переложить в склад, или -1. */
+    private static int slotToPut(GenericContainerScreenHandler handler) {
+        int start = handler.getRows() * 9; // дальше идут 27 слотов инвентаря, потом хотбар
+        for (int i = start; i < start + 27; i++) {
+            ItemStack stack = handler.slots.get(i).getStack();
+            if (!stack.isEmpty() && !keep(stack) && fits(handler, stack)) return i;
+        }
+        return -1;
+    }
+
+    /** Слот сундука базы с нужной едой или зельем, или -1. */
+    private static int slotToTake(ClientPlayerEntity player, GenericContainerScreenHandler handler) {
+        Config c = Config.get();
+        boolean food = wantsFood() && food(player) < c.foodTarget;
+        boolean potion = wantsPotion() && potions(player) < c.potionTarget;
+        for (int i = 0; i < handler.getRows() * 9; i++) {
+            ItemStack stack = handler.slots.get(i).getStack();
+            if (stack.isEmpty()) continue;
+            if (potion && isPotion(stack)
+                    || food && Registries.ITEM.getId(stack.getItem()).toString().equals(c.foodId)) return i;
+        }
+        return -1;
     }
 
     private static boolean fits(GenericContainerScreenHandler handler, ItemStack stack) {
@@ -248,21 +343,36 @@ final class Storage {
         client.player.networkHandler.sendChatCommand(command.trim().replaceFirst("^/+", ""));
     }
 
-    private static List<BlockPos> nearbyChests(MinecraftClient client, Config c) {
+    /** Сначала склады (освободить место), потом база; ближайшие первыми. */
+    private void plan(MinecraftClient client, Config c) {
+        stops.clear();
+        stop = 0;
+        if (occupied(client.player) > 0) {
+            for (BlockPos pos : nearby(client, c.chests, c.fullChests)) stops.add(new Stop(pos, false));
+        }
+        if (needRestock(client.player)) {
+            for (BlockPos pos : nearby(client, c.baseChests, List.of())) stops.add(new Stop(pos, true));
+        }
+    }
+
+    private static List<BlockPos> nearby(MinecraftClient client, List<Config.Chest> saved, List<Config.Chest> skip) {
+        BlockPos me = client.player.getBlockPos();
         List<BlockPos> list = new ArrayList<>();
-        for (Config.Chest saved : c.chests) {
-            BlockPos pos = new BlockPos(saved.x(), saved.y(), saved.z());
-            if (saved.world().equals(worldKey(client))
-                    && pos.getSquaredDistance(client.player.getBlockPos()) <= 64 * 64) {
+        for (Config.Chest chest : saved) {
+            BlockPos pos = new BlockPos(chest.x(), chest.y(), chest.z());
+            if (!skip.contains(chest) && chest.world().equals(worldKey(client))
+                    && pos.getSquaredDistance(me) <= 64 * 64) {
                 list.add(pos);
             }
         }
+        list.sort((x, y) -> Double.compare(x.getSquaredDistance(me), y.getSquaredDistance(me)));
         return list;
     }
 
-    private static void lookAt(ClientPlayerEntity player, Vec3d target) {
+    private static float lookAt(ClientPlayerEntity player, Vec3d target) {
         Vec3d d = target.subtract(player.getEyePos());
-        player.setYaw((float) (MathHelper.atan2(d.z, d.x) * 180 / Math.PI) - 90f);
-        player.setPitch((float) -(MathHelper.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z)) * 180 / Math.PI));
+        float yaw = (float) (MathHelper.atan2(d.z, d.x) * 180 / Math.PI) - 90f;
+        float pitch = (float) -(MathHelper.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z)) * 180 / Math.PI);
+        return Aim.turn(player, yaw, pitch);
     }
 }
