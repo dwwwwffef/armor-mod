@@ -26,7 +26,7 @@ public class StorageScreen extends Screen {
         button(x, 66, 200, "Только из города вардена: " + (c.cityOnly ? "ДА" : "НЕТ"), () -> c.cityOnly = !c.cityOnly);
         field(x + 55, 90, c.command1, v -> c.command1 = v);
         field(x + 55, 112, c.command2, v -> c.command2 = v);
-        button(x, 134, 200, "Сундуки-склады…", () -> client.setScreen(new ChestsScreen(this)));
+        button(x, 134, 200, "Сундуки: база и склад…", () -> client.setScreen(new ChestsScreen(this)));
         button(x, 178, 200, "Назад", this::close);
     }
 

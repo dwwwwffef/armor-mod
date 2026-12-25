@@ -14,7 +14,7 @@ public class ChestsScreen extends Screen {
     private String message = "";
 
     public ChestsScreen(Screen parent) {
-        super(Text.literal("Склады"));
+        super(Text.literal("Сундуки"));
         this.parent = parent;
     }
 
@@ -22,20 +22,22 @@ public class ChestsScreen extends Screen {
     protected void init() {
         Config c = Config.get();
         int x = width / 2 - 100;
-        button(x, 56, 200, "Добавить склад (на который смотрю)", this::add);
+        button(x, 34, 200, "Добавить сундук БАЗЫ (смотрю)", () -> add(true));
+        button(x, 56, 200, "Добавить СКЛАД (смотрю)", () -> add(false));
         button(x, 122, 200, "Забыть, какие склады полные", () -> {
             c.fullChests.clear();
             message = "Все склады снова считаются свободными";
         });
         button(x, 144, 200, "Удалить все сундуки", () -> {
             c.chests.clear();
+            c.baseChests.clear();
             c.fullChests.clear();
             message = "Список сундуков очищен";
         });
         button(x, 166, 200, "Назад", this::close);
     }
 
-    private void add() {
+    private void add(boolean base) {
         HitResult hit = client.crosshairTarget;
         if (!(hit instanceof BlockHitResult block) || hit.getType() != HitResult.Type.BLOCK
                 || !(client.world.getBlockEntity(block.getBlockPos()) instanceof LootableContainerBlockEntity)) {
@@ -46,9 +48,10 @@ public class ChestsScreen extends Screen {
         BlockPos p = block.getBlockPos();
         Config.Chest chest = new Config.Chest(Storage.worldKey(client), p.getX(), p.getY(), p.getZ());
         c.chests.remove(chest);
+        c.baseChests.remove(chest);
         c.fullChests.remove(chest);
-        c.chests.add(chest);
-        message = "Склад добавлен";
+        (base ? c.baseChests : c.chests).add(chest);
+        message = base ? "Добавлен сундук базы" : "Добавлен склад";
     }
 
     private void button(int x, int y, int w, String label, Runnable action) {
@@ -63,7 +66,7 @@ public class ChestsScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         Config c = Config.get();
-        context.drawCenteredTextWithShadow(textRenderer, "Складов: " + c.chests.size()
+        context.drawCenteredTextWithShadow(textRenderer, "База: " + c.baseChests.size() + " · складов: " + c.chests.size()
                 + " (полных " + c.fullChests.size() + ")", width / 2, 12, 0xFFFFFFFF);
         context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 192, 0xFFFFFF55);
     }

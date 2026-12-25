@@ -26,6 +26,7 @@ public class Config {
     public String command2 = "";
     public List<Chest> chests = new ArrayList<>();
 
+    public List<Chest> baseChests = new ArrayList<>(); // сундуки базы: только открыть
     public List<Chest> fullChests = new ArrayList<>(); // заполненные склады
 
     public record Chest(String world, int x, int y, int z) {}

@@ -27,7 +27,7 @@ final class Storage {
 
     private State state = State.IDLE;
     private final Walker walker = new Walker();
-    private final List<BlockPos> stops = new ArrayList<>();
+    private final List<Stop> stops = new ArrayList<>();
     private int stop;
     private int ticks;
     private int tries;
@@ -36,6 +36,8 @@ final class Storage {
     private int cooldown;
     private int arrived;
     private Vec3d from = Vec3d.ZERO;
+
+    private record Stop(BlockPos pos, boolean base) {}
 
     /** Пока true, авто-еда не вмешивается. */
     boolean busy() {
@@ -79,6 +81,27 @@ final class Storage {
             ItemStack stack = player.getInventory().getStack(i);
             if (!stack.isEmpty() && !keep(stack)) count++;
         }
+        return count;
+    }
+
+    /** Выбранная еда или зелье кончились совсем: пора на базу. */
+    private static boolean ranOut(ClientPlayerEntity player) {
+        Config c = Config.get();
+        if (c.baseChests.isEmpty()) return false;
+        boolean food = false;
+        boolean potion = false;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = player.getInventory().getStack(i);
+            if (stack.isEmpty()) continue;
+            if (Registries.ITEM.getId(stack.getItem()).toString().equals(c.foodId)) food = true;
+            if (stack.isOf(Items.POTION) && AutoEatClient.effectsOf(stack).equals(c.potion)) potion = true;
+        }
+        return c.autoEat && !c.foodId.isEmpty() && !food || c.autoDrink && !c.potion.isEmpty() && !potion;
+    }
+
+    private static int total(ClientPlayerEntity player) {
+        int count = 0;
+        for (int i = 0; i < 36; i++) count += player.getInventory().getStack(i).getCount();
         return count;
     }
 
@@ -128,10 +151,10 @@ final class Storage {
         switch (state) {
             case IDLE -> {
                 if (cooldown > 0) cooldown--;
-                else if (occupied(player) >= c.slots && (!c.cityOnly || Pvp.inCity(player))) {
-                    if (c.command1.isBlank() || c.chests.isEmpty()) {
+                else if ((occupied(player) >= c.slots || ranOut(player)) && (!c.cityOnly || Pvp.inCity(player))) {
+                    if (c.command1.isBlank() || c.chests.isEmpty() && c.baseChests.isEmpty()) {
                         fail(client, "задай команду и сундуки в меню");
-                    } else if (!hasStorage(c)) {
+                    } else if (occupied(player) >= c.slots && !hasStorage(c)) {
                         fail(client, "все склады заполнены или не назначены");
                     } else {
                         next(State.WAIT_PVP);
@@ -140,7 +163,7 @@ final class Storage {
             }
             case WAIT_PVP -> {
                 if (Pvp.seconds() > 0) {
-                    say(client, "Инвентарь полон, жду конца ПВП: " + Pvp.seconds() + "с");
+                    say(client, "Пора на базу, жду конца ПВП: " + Pvp.seconds() + "с");
                 } else if (!eating && client.currentScreen == null) {
                     from = new Vec3d(player.getX(), player.getY(), player.getZ());
                     arrived = 0;
@@ -163,7 +186,7 @@ final class Storage {
                     Walker.release(client);
                     return;
                 }
-                Walker.Result result = walker.tick(client, stops.get(stop));
+                Walker.Result result = walker.tick(client, stops.get(stop).pos());
                 if (result == Walker.Result.ARRIVED) {
                     tries = 0;
                     next(State.OPEN);
@@ -173,10 +196,10 @@ final class Storage {
                 }
             }
             case OPEN -> {
-                BlockPos pos = stops.get(stop);
+                BlockPos pos = stops.get(stop).pos();
                 if (player.currentScreenHandler instanceof GenericContainerScreenHandler) {
                     idle = 0;
-                    lastCount = occupied(player);
+                    lastCount = stops.get(stop).base() ? total(player) : occupied(player);
                     next(State.DEPOSIT);
                     return;
                 }
@@ -202,13 +225,25 @@ final class Storage {
                     return;
                 }
                 if (ticks < 5) return; // ждём содержимое сундука
+                if (stops.get(stop).base()) {
+                    // забирает мод на сундуки; мы держим открытым, пока вещи прибывают
+                    int now = total(player);
+                    if (now != lastCount) idle = 0;
+                    else idle++;
+                    lastCount = now;
+                    if (idle >= 30 || ticks >= 200) {
+                        player.closeHandledScreen();
+                        next(State.NEXT);
+                    }
+                    return;
+                }
                 int count = occupied(player);
                 if (count != lastCount) idle = 0;
                 else idle++;
                 lastCount = count;
                 // 3 секунды максимум; если 1 секунду ничего не перемещается, закрываем раньше
                 if (ticks >= 60 || idle >= 20 || count == 0) {
-                    markIfFull(client, handler, stops.get(stop));
+                    markIfFull(client, handler, stops.get(stop).pos());
                     player.closeHandledScreen();
                     next(State.NEXT);
                     return;
@@ -221,19 +256,23 @@ final class Storage {
             }
             case NEXT -> {
                 if (ticks < 10) return;
-                if (occupied(player) > 0 && stop + 1 < stops.size()) {
-                    stop++;
-                    startWalk(client);
-                    return;
+                // склады пропускаем, когда складывать нечего; базу открываем всегда
+                while (++stop < stops.size()) {
+                    if (stops.get(stop).base() || occupied(player) > 0) {
+                        startWalk(client);
+                        return;
+                    }
                 }
                 int left = occupied(player);
+                boolean empty = ranOut(player);
                 if (!c.command2.isBlank()) command(client, c.command2);
                 walker.reset(client);
                 if (left >= c.slots) fail(client, "не всё влезло, осталось слотов: " + left);
+                else if (empty) fail(client, "на базе не взялись еда или зелье");
                 else {
                     state = State.IDLE;
                     cooldown = 200;
-                    say(client, "§aВещи сложены");
+                    say(client, "§aГотово");
                 }
             }
         }
@@ -274,11 +313,14 @@ final class Storage {
         client.player.networkHandler.sendChatCommand(command.trim().replaceFirst("^/+", ""));
     }
 
-    /** Незаполненные склады, ближайшие первыми. */
+    /** Сначала склады (освободить место), потом база; ближайшие первыми. */
     private void plan(MinecraftClient client, Config c) {
         stop = 0;
         stops.clear();
-        stops.addAll(nearby(client, c.chests, c.fullChests));
+        if (occupied(client.player) > 0) {
+            for (BlockPos pos : nearby(client, c.chests, c.fullChests)) stops.add(new Stop(pos, false));
+        }
+        for (BlockPos pos : nearby(client, c.baseChests, List.of())) stops.add(new Stop(pos, true));
     }
 
     private static List<BlockPos> nearby(MinecraftClient client, List<Config.Chest> saved, List<Config.Chest> skip) {
