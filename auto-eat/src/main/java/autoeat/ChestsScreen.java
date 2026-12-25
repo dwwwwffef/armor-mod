@@ -14,7 +14,7 @@ public class ChestsScreen extends Screen {
     private String message = "";
 
     public ChestsScreen(Screen parent) {
-        super(Text.literal("Сундуки"));
+        super(Text.literal("Склады"));
         this.parent = parent;
     }
 
@@ -22,26 +22,20 @@ public class ChestsScreen extends Screen {
     protected void init() {
         Config c = Config.get();
         int x = width / 2 - 100;
-        button(x, 34, 200, "Это сундук БАЗА (еда и зелья)", () -> add(true));
-        button(x, 56, 200, "Это сундук СКЛАД (складывать)", () -> add(false));
-        button(x, 78, 98, "Еды -4", () -> c.foodTarget = Math.max(4, c.foodTarget - 4));
-        button(x + 102, 78, 98, "Еды +4", () -> c.foodTarget = Math.min(64, c.foodTarget + 4));
-        button(x, 100, 98, "Зелий -1", () -> c.potionTarget = Math.max(1, c.potionTarget - 1));
-        button(x + 102, 100, 98, "Зелий +1", () -> c.potionTarget = Math.min(9, c.potionTarget + 1));
+        button(x, 56, 200, "Добавить склад (на который смотрю)", this::add);
         button(x, 122, 200, "Забыть, какие склады полные", () -> {
             c.fullChests.clear();
             message = "Все склады снова считаются свободными";
         });
         button(x, 144, 200, "Удалить все сундуки", () -> {
             c.chests.clear();
-            c.baseChests.clear();
             c.fullChests.clear();
             message = "Список сундуков очищен";
         });
         button(x, 166, 200, "Назад", this::close);
     }
 
-    private void add(boolean base) {
+    private void add() {
         HitResult hit = client.crosshairTarget;
         if (!(hit instanceof BlockHitResult block) || hit.getType() != HitResult.Type.BLOCK
                 || !(client.world.getBlockEntity(block.getBlockPos()) instanceof LootableContainerBlockEntity)) {
@@ -52,10 +46,9 @@ public class ChestsScreen extends Screen {
         BlockPos p = block.getBlockPos();
         Config.Chest chest = new Config.Chest(Storage.worldKey(client), p.getX(), p.getY(), p.getZ());
         c.chests.remove(chest);
-        c.baseChests.remove(chest);
         c.fullChests.remove(chest);
-        (base ? c.baseChests : c.chests).add(chest);
-        message = base ? "Добавлен сундук базы" : "Добавлен сундук склада";
+        c.chests.add(chest);
+        message = "Склад добавлен";
     }
 
     private void button(int x, int y, int w, String label, Runnable action) {
@@ -70,10 +63,8 @@ public class ChestsScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         Config c = Config.get();
-        context.drawCenteredTextWithShadow(textRenderer, "База: " + c.baseChests.size() + " · склад: "
-                + c.chests.size() + " (полных " + c.fullChests.size() + ")", width / 2, 8, 0xFFFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, "Брать до: еды " + c.foodTarget + ", зелий "
-                + c.potionTarget, width / 2, 20, 0xFFCCCCCC);
+        context.drawCenteredTextWithShadow(textRenderer, "Складов: " + c.chests.size()
+                + " (полных " + c.fullChests.size() + ")", width / 2, 12, 0xFFFFFFFF);
         context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 192, 0xFFFFFF55);
     }
 
