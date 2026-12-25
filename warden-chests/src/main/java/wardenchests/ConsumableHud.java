@@ -8,7 +8,7 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.text.Text;
 
-/** Text warnings about hunger, health and effects that run out. It presses and switches nothing. */
+/** Text warnings about hunger, health, effects that run out and the inventory. It presses and switches nothing. */
 final class ConsumableHud {
     private static final int ENDING = 200; // ticks, ten seconds
 
@@ -36,6 +36,19 @@ final class ConsumableHud {
                 lines.add(Text.translatable(effect.getTranslationKey())
                         .append(" кончается: " + (effect.getDuration() + 19) / 20 + "с"));
             }
+        }
+        if (player.getInventory().getStack(0).isEmpty()) {
+            lines.add(Text.literal("§eСлот 1 пуст: нет еды"));
+        }
+        if (player.getInventory().getStack(1).isEmpty()) {
+            lines.add(Text.literal("§eСлот 2 пуст: нет зелья"));
+        }
+        int free = 0;
+        for (int i = 0; i < 36; i++) { // the hotbar and the main inventory, without armour
+            free += player.getInventory().getStack(i).isEmpty() ? 1 : 0;
+        }
+        if (free <= config.freeSlots) {
+            lines.add(Text.literal("§cИнвентарь почти полон (" + free + "): пора на базу"));
         }
         int y = context.getScaledWindowHeight() / 2 + 20;
         for (Text line : lines) {
