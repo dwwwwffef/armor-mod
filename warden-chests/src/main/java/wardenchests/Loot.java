@@ -212,11 +212,60 @@ final class Loot {
                 continue;
             }
             TRIES.merge(slot.id, 1, Integer::sum);
+            if (!potion && toHotbar(client, handler, slot, missing)) {
+                return true;
+            }
             if (stack.getCount() <= missing) {
                 if (moveToInventory(client, handler, slot)) {
                     return true;
                 }
             } else if (takeSome(client, handler, slot, missing)) {
+                return true;
+            }
+        }
+        return tidyFood(client, handler);
+    }
+
+    /** The first or second hotbar slot that can take more of this food, or null. */
+    private static Slot foodSlot(MinecraftClient client, ScreenHandler handler, ItemStack food) {
+        for (int index = 0; index < 2; index++) {
+            for (Slot slot : handler.slots) {
+                ItemStack there = slot.getStack();
+                if (slot.inventory == client.player.getInventory() && slot.getIndex() == index
+                        && (there.isEmpty() || ItemStack.areItemsAndComponentsEqual(there, food)
+                                && there.getCount() < there.getMaxCount())) {
+                    return slot;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Moves up to this many of the food into the hotbar; the rest goes back where it was. */
+    private static boolean toHotbar(MinecraftClient client, ScreenHandler handler, Slot from, int number) {
+        ItemStack stack = from.getStack();
+        Slot target = handler.getCursorStack().isEmpty() ? foodSlot(client, handler, stack) : null;
+        if (target == null) {
+            return false;
+        }
+        int room = stack.getMaxCount() - target.getStack().getCount();
+        int count = Math.min(number, Math.min(room, stack.getCount()));
+        click(client, handler, from, SlotActionType.PICKUP);
+        for (int i = 0; i < count; i++) {
+            client.interactionManager.clickSlot(handler.syncId, target.id, 1, SlotActionType.PICKUP, client.player);
+        }
+        if (!handler.getCursorStack().isEmpty()) {
+            click(client, handler, from, SlotActionType.PICKUP);
+        }
+        return true;
+    }
+
+    /** Food that ended up elsewhere in the inventory is brought to the first two slots. */
+    private static boolean tidyFood(MinecraftClient client, ScreenHandler handler) {
+        for (Slot slot : handler.slots) {
+            if (slot.inventory == client.player.getInventory() && slot.getIndex() >= 2 && slot.getIndex() < 36
+                    && Base.isFood(slot.getStack())
+                    && toHotbar(client, handler, slot, slot.getStack().getCount())) {
                 return true;
             }
         }

@@ -216,6 +216,7 @@ public final class ChestTracker {
                 }
                 PathFinder.tick(client, next.pos(), stopAt,
                         SIGHTINGS.values().stream().map(Sighting::pos).toList());
+                watchStall(client, world, next);
             }
         }
         if (config.wardenParticles && ticks % 5 == 0) {
@@ -352,6 +353,40 @@ public final class ChestTracker {
         // Holograms load from about 8 blocks, on trial chests only from 3-4.
         double usual = trial ? 3.0 : 6.0;
         return seen == null ? usual : Math.max(usual, Math.min(9.0, seen - 1.0));
+    }
+
+    private static BlockPos stallGoal;
+    private static Vec3d stallAt = Vec3d.ZERO;
+    private static int stallTicks;
+
+    /** The player is at the end of the path, or stuck near the chest: go on to the next one. */
+    private static void watchStall(MinecraftClient client, String world, Route.Target next) {
+        Vec3d me = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
+        if (!next.pos().equals(stallGoal) || me.distanceTo(stallAt) > 1.5 || client.currentScreen != null) {
+            stallGoal = next.pos();
+            stallAt = me;
+            stallTicks = 0;
+            return;
+        }
+        stallTicks++;
+        List<BlockPos> path = PathFinder.path(next.pos());
+        boolean atEnd = !path.isEmpty()
+                && path.get(path.size() - 1).getSquaredDistance(client.player.getBlockPos()) <= 3;
+        boolean near = me.distanceTo(next.centre()) <= 12;
+        // Four seconds where the path ends, eight against something on the way.
+        if (!(atEnd && stallTicks >= 80 || near && stallTicks >= 160)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        ChestConfig.Chest chest = next.chest();
+        long until = now + 3 * 60_000L;
+        if (chest != null && !chest.open) {
+            // A timer still running: come back shortly before it ends.
+            until = chest.readyAt - now > 15_000L ? chest.readyAt - 10_000L : now + 60_000L;
+        }
+        Route.skip(world, next.pos(), until);
+        Route.update(client, world);
+        stallTicks = 0;
     }
 
     /** Chests whose timer did not show from afar. */

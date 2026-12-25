@@ -53,6 +53,11 @@ final class Route {
     private Route() {
     }
 
+    /** Leaves a stop out until the given time: the player got there and nothing happened. */
+    static void skip(String world, BlockPos pos, long until) {
+        SKIP.put(world + "@" + ChestConfig.spot(pos.getX(), pos.getY(), pos.getZ()), until);
+    }
+
     static List<Target> current(String world) {
         return world.equals(routeWorld) ? route : List.of();
     }
