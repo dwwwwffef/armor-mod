@@ -96,7 +96,7 @@ final class PathFinder {
 
     private static boolean onPath(MinecraftClient client) {
         BlockPos me = client.player.getBlockPos();
-        return path.stream().anyMatch(p -> p.getSquaredDistance(me) <= 9);
+        return path.stream().anyMatch(p -> p.getSquaredDistance(me) <= 64); // room to walk one's own way
     }
 
     private static void start(MinecraftClient client, BlockPos chest) {
