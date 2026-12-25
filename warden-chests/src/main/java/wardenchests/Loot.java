@@ -115,6 +115,10 @@ final class Loot {
                     toggleStorage(client);
                     b.setMessage(storageLabel(client));
                 }).dimensions(x, y + 72, 94, 20).build());
+                Screens.getButtons(screen).add(ButtonWidget.builder(supplyLabel(client), b -> {
+                    toggleSupply(client);
+                    b.setMessage(supplyLabel(client));
+                }).dimensions(x, y + 96, 94, 20).build());
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(Loot::tick);
@@ -158,6 +162,99 @@ final class Loot {
         }
         ChestConfig.save();
         TRIES.clear();
+    }
+
+    private static boolean isSupply(MinecraftClient client) {
+        return places(client).stream().anyMatch(ChestConfig.get().supplies::contains);
+    }
+
+    private static Text supplyLabel(MinecraftClient client) {
+        return Text.literal(isSupply(client) ? "Снабжение: §aда" : "Снабжение: §cнет");
+    }
+
+    /** The supply chest also marks where the base of this world is. */
+    private static void toggleSupply(MinecraftClient client) {
+        ChestConfig config = ChestConfig.get();
+        List<String> places = places(client);
+        if (places.isEmpty()) {
+            return;
+        }
+        String world = ChestTracker.worldKey(client);
+        if (isSupply(client)) {
+            places.forEach(config.supplies::remove);
+            config.bases.remove(world);
+            say(client, "Это больше не сундук снабжения");
+        } else {
+            config.supplies.addAll(places);
+            config.bases.put(world, ChestConfig.spot(windowPos.getX(), windowPos.getY(), windowPos.getZ()));
+            say(client, "Отсюда буду добирать зелья и еду, здесь база");
+        }
+        ChestConfig.save();
+        TRIES.clear();
+    }
+
+    /** Takes one stack, or part of one, of whatever supply is short. */
+    private static boolean restock(MinecraftClient client, ScreenHandler handler) {
+        for (Slot slot : handler.slots) {
+            ItemStack stack = slot.getStack();
+            if (slot.inventory == client.player.getInventory() || TRIES.getOrDefault(slot.id, 0) >= 3) {
+                continue;
+            }
+            boolean potion = Base.isPotion(stack);
+            if (!potion && !Base.isFood(stack)) {
+                continue;
+            }
+            int missing = Base.missing(client, potion);
+            if (missing == 0) {
+                continue;
+            }
+            TRIES.merge(slot.id, 1, Integer::sum);
+            if (stack.getCount() <= missing) {
+                if (moveToInventory(client, handler, slot)) {
+                    return true;
+                }
+            } else if (takeSome(client, handler, slot, missing)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Picks a stack up, drops the wanted number one by one, and puts the rest back. */
+    private static boolean takeSome(MinecraftClient client, ScreenHandler handler, Slot from, int number) {
+        if (!handler.getCursorStack().isEmpty()) {
+            return false;
+        }
+        ItemStack stack = from.getStack();
+        Slot target = null;
+        for (Slot slot : handler.slots) {
+            if (slot.inventory != client.player.getInventory() || slot.getIndex() >= 36) {
+                continue;
+            }
+            ItemStack there = slot.getStack();
+            // A half-full stack of the same item, in the hotbar too; otherwise an empty inventory slot.
+            if (!there.isEmpty() && ItemStack.areItemsAndComponentsEqual(there, stack)
+                    && there.getCount() < there.getMaxCount()) {
+                target = slot;
+                break;
+            }
+            if (target == null && there.isEmpty() && main(slot)) {
+                target = slot;
+            }
+        }
+        if (target == null) {
+            return false;
+        }
+        int room = target.getStack().isEmpty() ? stack.getMaxCount()
+                : target.getStack().getMaxCount() - target.getStack().getCount();
+        click(client, handler, from, SlotActionType.PICKUP);
+        for (int i = 0; i < Math.min(number, room); i++) {
+            client.interactionManager.clickSlot(handler.syncId, target.id, 1, SlotActionType.PICKUP, client.player);
+        }
+        if (!handler.getCursorStack().isEmpty()) {
+            click(client, handler, from, SlotActionType.PICKUP);
+        }
+        return true;
     }
 
     static Text autoLabel() {
@@ -215,7 +312,8 @@ final class Loot {
             return;
         }
         boolean storage = isStorage(client);
-        if (!storage && (!windowByMod && !config.autoLoot || !windowInZone)) {
+        boolean supply = isSupply(client);
+        if (!storage && !supply && (!windowByMod && !config.autoLoot || !windowInZone)) {
             return;
         }
         long now = System.currentTimeMillis();
@@ -229,7 +327,11 @@ final class Loot {
             ItemStack stack = slot.getStack();
             boolean mine = slot.inventory == client.player.getInventory();
             // Putting away takes from the inventory, never from the hotbar; looting takes from the chest.
-            boolean wrongSide = storage ? !mine || !main(slot) : mine;
+            if (supply && !storage) {
+                break; // only supplies come out of the supply chest
+            }
+            // Supplies are kept even if they are also on the list of valuables.
+            boolean wrongSide = storage ? !mine || !main(slot) || Base.isPotion(stack) || Base.isFood(stack) : mine;
             if (wrongSide || stack.isEmpty() || !(storage ? config.valuables.containsKey(key(stack)) : wanted(stack))
                     || TRIES.getOrDefault(slot.id, 0) >= 3) {
                 continue;
@@ -244,13 +346,20 @@ final class Loot {
             taken = now;
             return;
         }
+        if (supply && restock(client, handler)) {
+            taken = now;
+            return;
+        }
+        if (storage || supply) {
+            return;
+        }
         // Items may arrive a moment after the window, so wait a little before closing it.
         boolean done = (taken > opened ? now - taken >= CLOSE_AFTER : now - opened >= EMPTY_WAIT)
                 && handler.slots.stream().noneMatch(s -> s.inventory != client.player.getInventory()
                         && !s.getStack().isEmpty() && wanted(s.getStack()));
         // A chest the mod opened is also left when nothing more can be taken (a full inventory).
         boolean stuck = windowByMod && now - Math.max(taken, opened) >= 2000;
-        if (!storage && (stuck || done && (windowByMod || config.autoClose && !config.valuables.isEmpty()))) {
+        if (stuck || done && (windowByMod || config.autoClose && !config.valuables.isEmpty())) {
             client.player.closeHandledScreen();
         }
     }

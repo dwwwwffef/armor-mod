@@ -113,7 +113,9 @@ final class Extras {
     static void renderRoute(DrawContext context, float tickProgress) {
         MinecraftClient client = MinecraftClient.getInstance();
         String world = ChestTracker.worldKey(client);
-        if (!ChestConfig.get().route || !ChestTracker.nearCity(client)) {
+        // On the way back to the base only that way is shown.
+        boolean goingHome = Base.returning() && Base.point(world) != null;
+        if (!ChestConfig.get().route || goingHome || !ChestTracker.nearCity(client)) {
             return;
         }
         String summary = Route.summary();

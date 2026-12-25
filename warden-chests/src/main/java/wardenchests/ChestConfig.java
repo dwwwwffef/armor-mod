@@ -62,6 +62,16 @@ public final class ChestConfig {
     public boolean autoOpen = false; // open ready ordinary chests in view by itself
     public boolean autoTurn = false; // turn towards such a chest, 45 to 60 degrees a second
 
+    /** Chests supplies are taken from ("world@x,y,z"), and the base of each world ("x,y,z"). */
+    public java.util.Set<String> supplies = new java.util.HashSet<>();
+    public java.util.Map<String, String> bases = new java.util.HashMap<>();
+    public String potionKey = ""; // the potion remembered from the hand
+    public String foodKey = "minecraft:golden_carrot|Золотая морковь";
+    public int potionCount = 2;
+    public int foodCount = 32;
+    public int freeSlots = 5; // go back when this few inventory slots are empty
+    public boolean baseSignals = true;
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }

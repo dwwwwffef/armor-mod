@@ -18,6 +18,7 @@ public final class ChestScreen extends Screen {
     protected void init() {
         ChestConfig c = ChestConfig.get();
         int left = width / 2 - 128;
+        button(left, 2, 60, "§aБаза…", () -> client.setScreen(new BaseScreen(this)));
         button(left + 196, 2, 60, "§eЛут…", () -> client.setScreen(new LootScreen(this)));
         toggle(left, 22, "Мод", () -> c.warden, () -> c.warden = !c.warden);
         toggle(left + 86, 22, "Рамки", () -> c.markers, () -> c.markers = !c.markers);

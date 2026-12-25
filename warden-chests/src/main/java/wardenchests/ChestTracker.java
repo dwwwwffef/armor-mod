@@ -86,6 +86,9 @@ public final class ChestTracker {
                     }
                     render(context);
                     renderWardenAlert(context);
+                    if (active(client) && System.currentTimeMillis() >= settledAt) {
+                        Base.render(context, progress);
+                    }
                 });
     }
 
@@ -184,8 +187,13 @@ public final class ChestTracker {
         }
         if (ticks % 20 == 0) {
             Extras.remind(client);
+            Base.tick(client);
         }
-        if (config.route && !world.endsWith(UNKNOWN)) {
+        BlockPos home = Base.returning() ? Base.point(world) : null;
+        if (home != null) {
+            PathFinder.tick(client, home, 0, SIGHTINGS.values().stream().map(Sighting::pos).toList());
+        }
+        if (config.route && home == null && !world.endsWith(UNKNOWN)) {
             if (ticks % 20 == 0) {
                 Route.update(client, world);
             }
