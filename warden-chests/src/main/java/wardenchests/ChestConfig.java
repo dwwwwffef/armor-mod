@@ -56,6 +56,9 @@ public final class ChestConfig {
     public boolean autoClose = false; // close the chest once everything valuable is taken
     public java.util.Map<String, String> valuables = new java.util.LinkedHashMap<>(); // key to name
 
+    /** Chests the valuables are put into ("world@x,y,z"), both halves of a double one. */
+    public java.util.Set<String> storages = new java.util.HashSet<>();
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }

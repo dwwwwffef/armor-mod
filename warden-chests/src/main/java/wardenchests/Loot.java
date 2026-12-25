@@ -1,6 +1,9 @@
 package wardenchests;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -9,6 +12,9 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.block.AbstractChestBlock;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.ChestBlock;
+import net.minecraft.block.enums.ChestType;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -33,6 +39,8 @@ final class Loot {
     private static boolean usedInZone;
     private static int chestWindow = -1;
     private static boolean windowInZone;
+    private static BlockPos usedPos;
+    private static BlockPos windowPos;
     private static long taken;
     private static long opened;
     /** How often each slot has been tried: a full inventory must not mean clicking forever. */
@@ -48,6 +56,7 @@ final class Loot {
                 Block block = world.getBlockState(pos).getBlock();
                 if (block instanceof AbstractChestBlock<?> || block instanceof BarrelBlock) {
                     used = System.currentTimeMillis();
+                    usedPos = pos;
                     usedInZone = ChestTracker.inZone(pos.getX(), pos.getY(), pos.getZ());
                 }
             }
@@ -62,6 +71,7 @@ final class Loot {
                 used = 0;
                 chestWindow = window;
                 windowInZone = usedInZone;
+                windowPos = usedPos;
                 TRIES.clear();
                 opened = System.currentTimeMillis();
             }
@@ -80,8 +90,54 @@ final class Loot {
                 TRIES.clear();
                 b.setMessage(autoLabel());
             }).dimensions(x, y + 48, 94, 20).build());
+            if (!(ChestConfig.get().zone && windowInZone)) {
+                Screens.getButtons(screen).add(ButtonWidget.builder(storageLabel(client), b -> {
+                    toggleStorage(client);
+                    b.setMessage(storageLabel(client));
+                }).dimensions(x, y + 72, 94, 20).build());
+            }
         });
         ClientTickEvents.END_CLIENT_TICK.register(Loot::tick);
+    }
+
+    /** The names under which the chest of the open window is stored: one, or two for a double chest. */
+    private static List<String> places(MinecraftClient client) {
+        List<String> places = new ArrayList<>();
+        if (client.world == null || windowPos == null) {
+            return places;
+        }
+        String world = ChestTracker.worldKey(client);
+        if (world.endsWith("#?")) {
+            return places;
+        }
+        places.add(world + "@" + ChestConfig.spot(windowPos.getX(), windowPos.getY(), windowPos.getZ()));
+        BlockState state = client.world.getBlockState(windowPos);
+        if (state.getBlock() instanceof ChestBlock && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE) {
+            BlockPos other = windowPos.offset(ChestBlock.getFacing(state));
+            places.add(world + "@" + ChestConfig.spot(other.getX(), other.getY(), other.getZ()));
+        }
+        return places;
+    }
+
+    private static boolean isStorage(MinecraftClient client) {
+        return places(client).stream().anyMatch(ChestConfig.get().storages::contains);
+    }
+
+    private static Text storageLabel(MinecraftClient client) {
+        return Text.literal(isStorage(client) ? "§cЗабыть сундук" : "§aЗапомнить сундук");
+    }
+
+    private static void toggleStorage(MinecraftClient client) {
+        List<String> places = places(client);
+        if (isStorage(client)) {
+            places.forEach(ChestConfig.get().storages::remove);
+            say(client, "Сундук забыт");
+        } else if (!places.isEmpty()) {
+            ChestConfig.get().storages.addAll(places);
+            say(client, "Сюда буду складывать ценное");
+        }
+        ChestConfig.save();
+        TRIES.clear();
     }
 
     static Text autoLabel() {
@@ -132,38 +188,98 @@ final class Loot {
 
     private static void tick(MinecraftClient client) {
         ChestConfig config = ChestConfig.get();
-        if (!config.warden || !config.autoLoot || !windowInZone || client.player == null
+        if (!config.warden || client.player == null
                 || !(client.currentScreen instanceof GenericContainerScreen screen)
                 || screen.getScreenHandler().syncId != chestWindow) {
             return;
         }
+        boolean storage = isStorage(client);
+        if (!storage && (!config.autoLoot || !windowInZone)) {
+            return;
+        }
         long now = System.currentTimeMillis();
-        // Ticks are 50 ms apart and never exactly on time, hence the small allowance.
         int delay = Math.max(50, Math.min(1000, config.lootDelayMs));
+        // Ticks are 50 ms apart and never exactly on time, hence the small allowance.
         if (now - taken < delay - 10) {
             return;
         }
         ScreenHandler handler = screen.getScreenHandler();
         for (Slot slot : handler.slots) {
             ItemStack stack = slot.getStack();
-            if (slot.inventory == client.player.getInventory() || stack.isEmpty()
-                    || !config.valuables.containsKey(key(stack))
+            boolean mine = slot.inventory == client.player.getInventory();
+            // Putting away takes from the inventory, never from the hotbar; looting takes from the chest.
+            boolean wrongSide = storage ? !mine || !main(slot) : mine;
+            if (wrongSide || stack.isEmpty() || !config.valuables.containsKey(key(stack))
                     || TRIES.getOrDefault(slot.id, 0) >= 3) {
                 continue;
             }
             TRIES.merge(slot.id, 1, Integer::sum);
-            // Shift-click: the whole stack at once, whether it holds 2 items or 64.
-            client.interactionManager.clickSlot(handler.syncId, slot.id, 0, SlotActionType.QUICK_MOVE,
-                    client.player);
+            if (storage) {
+                // Shift-click: the whole stack into the chest.
+                click(client, handler, slot, SlotActionType.QUICK_MOVE);
+            } else if (!moveToInventory(client, handler, slot)) {
+                continue; // no room for this one, another may still fit a half-full stack
+            }
             taken = now;
             return;
         }
         // Items may arrive a moment after the window, so wait a little before closing it.
-        if (config.autoClose && !config.valuables.isEmpty() // A quarter of a second after the last take; longer when nothing was taken yet.
+        if (!storage && config.autoClose && !config.valuables.isEmpty()
+                // A quarter of a second after the last take; longer when nothing was taken yet.
                 && (taken > opened ? now - taken >= CLOSE_AFTER : now - opened >= EMPTY_WAIT)
                 && handler.slots.stream().noneMatch(s -> s.inventory != client.player.getInventory()
                         && !s.getStack().isEmpty() && config.valuables.containsKey(key(s.getStack())))) {
             client.player.closeHandledScreen();
         }
+    }
+
+    /** The three rows of the inventory above the hotbar. */
+    private static boolean main(Slot slot) {
+        return slot.getIndex() >= 9 && slot.getIndex() < 36;
+    }
+
+    private static void click(MinecraftClient client, ScreenHandler handler, Slot slot, SlotActionType action) {
+        client.interactionManager.clickSlot(handler.syncId, slot.id, 0, action, client.player);
+    }
+
+    /**
+     * Carries a stack from the chest into the inventory, filling it from the top left corner, so
+     * the hotbar stays free. False when nothing of it fits.
+     */
+    private static boolean moveToInventory(MinecraftClient client, ScreenHandler handler, Slot from) {
+        if (!handler.getCursorStack().isEmpty()) {
+            return false;
+        }
+        ItemStack stack = from.getStack();
+        List<Slot> targets = new ArrayList<>();
+        // Half-full stacks of the same item first, then empty places.
+        for (Slot slot : handler.slots) {
+            if (slot.inventory == client.player.getInventory() && main(slot) && !slot.getStack().isEmpty()
+                    && ItemStack.areItemsAndComponentsEqual(slot.getStack(), stack)
+                    && slot.getStack().getCount() < slot.getStack().getMaxCount()) {
+                targets.add(slot);
+            }
+        }
+        for (Slot slot : handler.slots) {
+            if (slot.inventory == client.player.getInventory() && main(slot) && slot.getStack().isEmpty()) {
+                targets.add(slot);
+            }
+        }
+        targets.sort(Comparator.<Slot>comparingInt(s -> s.getStack().isEmpty() ? 1 : 0)
+                .thenComparingInt(Slot::getIndex));
+        if (targets.isEmpty()) {
+            return false;
+        }
+        click(client, handler, from, SlotActionType.PICKUP);
+        for (Slot target : targets) {
+            if (handler.getCursorStack().isEmpty()) {
+                break;
+            }
+            click(client, handler, target, SlotActionType.PICKUP);
+        }
+        if (!handler.getCursorStack().isEmpty()) {
+            click(client, handler, from, SlotActionType.PICKUP); // the rest goes back
+        }
+        return true;
     }
 }
