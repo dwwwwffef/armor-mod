@@ -72,6 +72,8 @@ public final class ChestConfig {
     public int freeSlots = 5; // go back when this few inventory slots are empty
     public boolean baseSignals = true;
 
+    public boolean trails = true; // remember the ways walked and draw the path along them
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }

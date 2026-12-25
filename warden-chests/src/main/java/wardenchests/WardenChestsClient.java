@@ -15,6 +15,8 @@ public final class WardenChestsClient implements ClientModInitializer {
     public void onInitializeClient() {
         ChestConfig.load();
         ChestTracker.register();
+        Trails.load();
+        ClientTickEvents.END_CLIENT_TICK.register(Trails::tick);
         Loot.register();
         KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(

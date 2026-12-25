@@ -150,9 +150,11 @@ final class Extras {
             Vec3d at = onFloor(path.get(i));
             draw.segment(previous, at, 3, 0xFF00E5FF);
             previous = at;
+            // Purple where this player usually jumps.
+            boolean jump = i + 1 < path.size() && Trails.isJump(path.get(i), path.get(i + 1));
             double[] p = draw.screen(at);
             if (p != null) {
-                context.fill((int) p[0] - 3, (int) p[1] - 3, (int) p[0] + 3, (int) p[1] + 3, 0xFFFFFF00);
+                context.fill((int) p[0] - 3, (int) p[1] - 3, (int) p[0] + 3, (int) p[1] + 3, jump ? 0xFFFF40FF : 0xFFFFFF00);
             }
         }
         // The arrow leads along the path, a few blocks ahead, not straight through the walls.

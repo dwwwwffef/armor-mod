@@ -203,6 +203,16 @@ final class PathFinder {
                     }
                 }
             }
+            MinecraftClient client = MinecraftClient.getInstance();
+            double hurt = damages.getOrDefault(pos, 0.0);
+            Trails.from(client, pos).forEach((next, taken) -> {
+                double damage = Math.max(0, pos.getY() - next.getY() - 3);
+                if (hurt + damage <= budget) {
+                    double price = Math.sqrt(pos.getSquaredDistance(next))
+                            * Math.max(0.3, 0.7 - 0.08 * taken.times);
+                    add(node, next, price + damage * 4.0, hurt + damage, wardens);
+                }
+            });
             // Ladders, vines and water let you move straight up and down.
             if (liquidOrLadder(world, pos)) {
                 for (BlockPos next : new BlockPos[] {pos.up(), pos.down()}) {

@@ -25,8 +25,14 @@ public final class ExtraScreen extends Screen {
         toggle(136, "Напоминать: обычные и бочки", () -> c.remindPlain, () -> c.remindPlain = !c.remindPlain);
         toggle(160, "Показывать обычные и бочки", () -> c.showPlain, () -> c.showPlain = !c.showPlain);
         toggle(184, "Маршрут учитывает ключи", () -> c.useKeys, () -> c.useKeys = !c.useKeys);
+        addDrawableChild(ButtonWidget.builder(label("Мои тропы", () -> c.trails), b -> {
+            c.trails = !c.trails;
+            b.setMessage(label("Мои тропы", () -> c.trails));
+        }).dimensions(width / 2 - 100, 208, 100, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Стереть"), b -> Trails.clear())
+                .dimensions(width / 2 + 2, 208, 52, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Назад"), b -> close())
-                .dimensions(width / 2 - 100, 208, 200, 20).build());
+                .dimensions(width / 2 + 56, 208, 44, 20).build());
     }
 
     private void toggle(int y, String label, BooleanSupplier state, Runnable flip) {
