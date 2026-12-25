@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom-remap' version '1.14-SNAPSHOT'
 }
 
-version = '1.4.0'
+version = '1.5.0'
 base { archivesName = 'auto-eat-1.21.11' }
 
 dependencies {

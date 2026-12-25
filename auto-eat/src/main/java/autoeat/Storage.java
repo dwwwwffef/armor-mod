@@ -35,6 +35,9 @@ final class Storage {
     private int lastCount;
     private int cooldown;
     private int arrived;
+    private boolean wasEnabled;   // чтобы заметить включение (и запуск игры)
+    private boolean startPending; // нужен стартовый круг
+    private boolean startRun;     // идёт стартовый круг: открываем все склады
     private Vec3d from = Vec3d.ZERO;
 
     private record Stop(BlockPos pos, boolean base) {}
@@ -134,7 +137,14 @@ final class Storage {
         }
         if (!c.storage) {
             if (state != State.IDLE) stop(client, null);
+            wasEnabled = false;
+            startPending = false;
             return;
+        }
+        if (!wasEnabled) {
+            wasEnabled = true;
+            startPending = true;
+            cooldown = 60; // 3 секунды на прогрузку мира
         }
         if (busy()) {
             if (Pvp.hitByPlayer(player)) {
@@ -151,12 +161,22 @@ final class Storage {
         switch (state) {
             case IDLE -> {
                 if (cooldown > 0) cooldown--;
-                else if ((occupied(player) >= c.slots || ranOut(player)) && (!c.cityOnly || Pvp.inCity(player))) {
+                else if (startPending) {
+                    if (client.currentScreen != null) return; // ждём, пока закроешь меню
+                    startPending = false;
+                    if (c.chests.isEmpty() && c.baseChests.isEmpty()) {
+                        say(client, "§eСначала добавь сундуки в меню");
+                    } else {
+                        startRun = true;
+                        next(State.WAIT_PVP);
+                    }
+                } else if ((occupied(player) >= c.slots || ranOut(player)) && (!c.cityOnly || Pvp.inCity(player))) {
                     if (c.command1.isBlank() || c.chests.isEmpty() && c.baseChests.isEmpty()) {
                         fail(client, "задай команду и сундуки в меню");
                     } else if (occupied(player) >= c.slots && !hasStorage(c)) {
                         fail(client, "все склады заполнены или не назначены");
                     } else {
+                        startRun = false;
                         next(State.WAIT_PVP);
                     }
                 }
@@ -167,8 +187,17 @@ final class Storage {
                 } else if (!eating && client.currentScreen == null) {
                     from = new Vec3d(player.getX(), player.getY(), player.getZ());
                     arrived = 0;
-                    command(client, c.command1);
-                    next(State.TELEPORT);
+                    if (startRun && (!nearby(client, c.chests, c.fullChests).isEmpty()
+                            || !nearby(client, c.baseChests, List.of()).isEmpty())) {
+                        // сундуки уже рядом: идём без команды 1
+                        plan(client, c);
+                        startWalk(client);
+                    } else if (c.command1.isBlank()) {
+                        fail(client, "сундуки далеко, а команда 1 не задана");
+                    } else {
+                        command(client, c.command1);
+                        next(State.TELEPORT);
+                    }
                 }
             }
             case TELEPORT -> {
@@ -258,7 +287,7 @@ final class Storage {
                 if (ticks < 10) return;
                 // склады пропускаем, когда складывать нечего; базу открываем всегда
                 while (++stop < stops.size()) {
-                    if (stops.get(stop).base() || occupied(player) > 0) {
+                    if (startRun || stops.get(stop).base() || occupied(player) > 0) {
                         startWalk(client);
                         return;
                     }
@@ -317,7 +346,7 @@ final class Storage {
     private void plan(MinecraftClient client, Config c) {
         stop = 0;
         stops.clear();
-        if (occupied(client.player) > 0) {
+        if (startRun || occupied(client.player) > 0) {
             for (BlockPos pos : nearby(client, c.chests, c.fullChests)) stops.add(new Stop(pos, false));
         }
         for (BlockPos pos : nearby(client, c.baseChests, List.of())) stops.add(new Stop(pos, true));
