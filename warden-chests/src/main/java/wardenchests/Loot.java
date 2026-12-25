@@ -94,6 +94,9 @@ final class Loot {
                 usedByMod = false;
                 TRIES.clear();
                 opened = System.currentTimeMillis();
+                if (windowInZone) {
+                    Travel.pvpStarted(); // opening a city chest turns PvP mode on
+                }
             }
             if (window != chestWindow) {
                 return;

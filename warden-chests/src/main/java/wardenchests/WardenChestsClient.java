@@ -21,7 +21,18 @@ public final class WardenChestsClient implements ClientModInitializer {
         KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.warden_chests.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, category));
+        KeyBinding home = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.warden_chests.home", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, category));
+        KeyBinding warden = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.warden_chests.warden", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_N, category));
+        ClientTickEvents.END_CLIENT_TICK.register(Travel::tick);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (home.wasPressed()) {
+                Travel.send(client, ChestConfig.get().homeCommand);
+            }
+            while (warden.wasPressed()) {
+                Travel.send(client, ChestConfig.get().wardenCommand);
+            }
             while (menu.wasPressed()) {
                 if (client.currentScreen == null) {
                     client.setScreen(new ChestScreen());

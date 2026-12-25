@@ -30,7 +30,8 @@ public final class BaseScreen extends Screen {
             c.baseSignals = !c.baseSignals;
             b.setMessage(signalLabel());
         }).dimensions(left, 128, 280, 20).build());
-        button("Назад", left + 70, 200, 140, this::close);
+        button("Команды…", left, 200, 138, () -> client.setScreen(new CommandScreen(this)));
+        button("Назад", left + 142, 200, 138, this::close);
     }
 
     private static Text signalLabel() {

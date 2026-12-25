@@ -74,6 +74,9 @@ public final class ChestConfig {
 
     public boolean trails = true; // remember the ways walked and draw the path along them
 
+    public String homeCommand = "/home home";
+    public String wardenCommand = "/warp warden";
+
     public static String spot(int x, int y, int z) {
         return x + "," + y + "," + z;
     }

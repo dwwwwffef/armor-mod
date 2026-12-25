@@ -88,6 +88,7 @@ public final class ChestTracker {
                     renderWardenAlert(context);
                     if (active(client) && System.currentTimeMillis() >= settledAt) {
                         Base.render(context, progress);
+                        Travel.render(context);
                     }
                 });
     }

@@ -2,6 +2,11 @@
   "required": true,
   "package": "wardenchests.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["TextDisplayAccessor"],
-  "injectors": { "defaultRequire": 1 }
+  "client": [
+    "TextDisplayAccessor",
+    "BossBarHudAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

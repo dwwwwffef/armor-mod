@@ -1,4 +1,6 @@
 {
   "key.category.warden_chests.main": "Сундуки Вардена",
-  "key.warden_chests.menu": "Открыть настройки"
+  "key.warden_chests.menu": "Открыть настройки",
+  "key.warden_chests.home": "Домой",
+  "key.warden_chests.warden": "На вардена"
 }
