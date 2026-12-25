@@ -102,6 +102,21 @@ final class Route {
                 || key && (name.contains("испытан") || name.contains("trial") || name.contains("триал")) ? 1 : 0;
     }
 
+    /** Invisible players are left out: they are meant not to be seen. */
+    private static void watchPlayers(MinecraftClient client, long now) {
+        for (PlayerEntity player : client.world.getPlayers()) {
+            if (player != client.player && !player.isInvisible() && !player.isSpectator()) {
+                PLAYERS.put(player.getId(),
+                        new Seen(new Vec3d(player.getX(), player.getY(), player.getZ()), now));
+            }
+        }
+        PLAYERS.values().removeIf(s -> now - s.time() > 15_000L);
+    }
+
+    private static long playersBy(Target t) {
+        return PLAYERS.values().stream().filter(s -> s.pos().distanceTo(t.centre()) <= 12).count();
+    }
+
     private static boolean shown(String kind) {
         ChestConfig c = ChestConfig.get();
         return "ender".equals(kind) ? c.showOminous : "trial".equals(kind) ? c.showKeyTrials : c.showPlain;
