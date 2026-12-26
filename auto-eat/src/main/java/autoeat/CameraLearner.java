@@ -26,9 +26,10 @@ final class CameraLearner {
     private static final float SMALL = 3f;      // такие повороты не записываем и не разыгрываем
     private static final float MAX_STEP = 40f;  // потолок поворота за тик
 
-    private static final CameraLearner INSTANCE = new CameraLearner();
     private static final Gson GSON = new Gson();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("auto_eat_camera.json");
+    // строго после GSON и FILE: конструктор сразу читает файл
+    private static final CameraLearner INSTANCE = new CameraLearner();
 
     /** Один поворот: по тикам доля пути вдоль прямой к цели и отклонение вбок (в долях длины). */
     private record Turn(float length, float[] along, float[] side) {}

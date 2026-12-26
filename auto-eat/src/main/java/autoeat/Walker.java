@@ -266,7 +266,8 @@ final class Walker {
         else if (c.learnWalk) player.setSprinting(false);
         if (alive) {
             boolean clear = forward && error < 15f && !leap && straight(player);
-            player.setSprinting(clear && lively.sprint());
+            // спринт — где можно идти прямо; прыжки — только на ровном прямом участке
+            player.setSprinting(forward && !leap && error < 25f && reach > 1.8 && lively.sprint());
             if (clear && lively.hop()) jump = true;
             if (lively.quiet()) {
                 if (action == Learner.FORWARD_JUMP) action = Learner.FORWARD;

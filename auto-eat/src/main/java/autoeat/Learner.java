@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -32,9 +34,10 @@ final class Learner {
     private static final double GAMMA = 0.8;
     private static final double LIMIT = 10.0;
 
-    private static final Learner INSTANCE = new Learner();
     private static final Gson GSON = new Gson();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("auto_eat_brain.json");
+    // строго после GSON и FILE: конструктор сразу читает файл
+    private static final Learner INSTANCE = new Learner();
 
     /** То, что лежит в JSON. */
     private static final class Brain {
@@ -44,6 +47,9 @@ final class Learner {
         double[][] style;      // твоя манера: какие клавиши ты жмёшь в какой обстановке
         long styleSteps;
         double sprint;         // доля времени со спринтом при беге вперёд
+        List<int[]> runs = new ArrayList<>();    // твои отрезки спринта: {тиков, с прыжками 0/1}
+        List<Integer> walks = new ArrayList<>(); // перерывы между ними, тиков
+        long forwardTicks;                       // сколько тиков ты шёл вперёд
     }
 
     private static final int STYLE_NEEDED = 150; // около 30 секунд твоей ходьбы
@@ -63,6 +69,10 @@ final class Learner {
     // клавиши за интервал, пока ходишь ты
     private int held, heldForward, heldLeft, heldRight, heldBack, heldSprint;
     private boolean jumped;
+
+    // текущий отрезок бега или шага
+    private boolean runSprint;
+    private int runTicks, runJumps;
 
     double lastReward;
     String status = "ожидание";
@@ -100,8 +110,49 @@ final class Learner {
         return Math.max(0.03, 0.15 * Math.pow(0.5, brain.steps / 3000.0));
     }
 
+    /** Каждый тик, пока ты идёшь вперёд: запоминаем, сколько длится спринт и сколько перерывы. */
+    void watchSprint(boolean sprinting, boolean jumping) {
+        // слишком длинный отрезок делим, чтобы бег без перерывов тоже запоминался
+        if (runTicks > 0 && (sprinting != runSprint || runTicks >= 200)) endRun();
+        runSprint = sprinting;
+        runTicks++;
+        if (jumping) runJumps++;
+        brain.forwardTicks++;
+        dirty = true;
+    }
+
+    void endRun() {
+        if (runTicks >= 5) { // мигания короче четверти секунды не считаем
+            if (runSprint) brain.runs.add(new int[] {runTicks, runJumps * 8 > runTicks ? 1 : 0});
+            else brain.walks.add(runTicks);
+            if (brain.runs.size() > 100) brain.runs.remove(0);
+            if (brain.walks.size() > 100) brain.walks.remove(0);
+        }
+        runTicks = runJumps = 0;
+    }
+
+    /** Достаточно ли записано (около минуты ходьбы вперёд). */
+    boolean sprintReady() {
+        return brain.forwardTicks >= 1200;
+    }
+
+    int runCount() {
+        return brain.runs.size();
+    }
+
+    /** Случайный из твоих отрезков спринта; null — ты не спринтишь. */
+    int[] someRun(Random r) {
+        return brain.runs.isEmpty() ? null : brain.runs.get(r.nextInt(brain.runs.size()));
+    }
+
+    /** Случайный из твоих перерывов; 0 — бежишь без перерывов. */
+    int someWalk(Random r) {
+        return brain.walks.isEmpty() ? 0 : brain.walks.get(r.nextInt(brain.walks.size()));
+    }
+
     /** Пауза: прошлый переход забываем, чтобы не учиться на разрыве (меню, чат, телепорт). */
     void pause(String why) {
+        endRun();
         previous = null;
         action = -1;
         timer = 0;
@@ -393,6 +444,7 @@ final class Learner {
     }
 
     void reset() {
+        runTicks = runJumps = 0;
         brain = new Brain();
         brain.weights = initial();
         brain.style = new double[ACTIONS][FEATURES];
@@ -412,6 +464,10 @@ final class Learner {
             brain = new Brain();
             brain.weights = initial();
         }
+        if (brain.runs == null) brain.runs = new ArrayList<>();
+        if (brain.walks == null) brain.walks = new ArrayList<>();
+        brain.runs.removeIf(r -> r == null || r.length != 2 || r[0] < 1);
+        brain.walks.removeIf(w -> w == null || w < 1);
         if (!shaped(brain.style)) { // память от прошлой версии: манеры в ней ещё нет
             brain.style = new double[ACTIONS][FEATURES];
             brain.styleSteps = 0;

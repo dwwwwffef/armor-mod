@@ -99,7 +99,7 @@ public class AutoEatClient implements ClientModInitializer {
 
     /** Обучение на твоей ручной ходьбе и периодическое сохранение весов. */
     private void learn(MinecraftClient client) {
-        if (++saveTimer >= 1200) { // раз в минуту
+        if (++saveTimer >= 200) { // раз в 10 секунд: игру на телефоне могут закрыть без предупреждения
             saveTimer = 0;
             Learner.get().save();
             CameraLearner.get().save();
@@ -119,6 +119,11 @@ public class AutoEatClient implements ClientModInitializer {
                     || client.options.leftKey.isPressed() || client.options.rightKey.isPressed();
             boolean normal = (player.isOnGround() || player.isTouchingWater()) && !player.getAbilities().flying
                     && !player.hasVehicle();
+            if (client.options.forwardKey.isPressed() && !player.getAbilities().flying && !player.hasVehicle()) {
+                Learner.get().watchSprint(player.isSprinting(), client.options.jumpKey.isPressed());
+            } else {
+                Learner.get().endRun();
+            }
             // в воздухе во время прыжка наблюдение не прерываем
             if (moving && !player.getAbilities().flying
                     && !player.hasVehicle()) {

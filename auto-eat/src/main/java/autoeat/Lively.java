@@ -26,9 +26,17 @@ final class Lively {
         if (sprintTicks > 0) sprintTicks--;
         else if (calmTicks > 0) calmTicks--;
         else {
-            sprintTicks = between(40, 120);      // 2–6 секунд бега
-            calmTicks = between(20, 80);         // 1–4 секунды шагом
-            hopping = random.nextFloat() < 0.7f; // чаще всего бежим с прыжками
+            Learner you = Learner.get();
+            if (you.sprintReady()) { // длины и частота — из твоей игры
+                int[] run = you.someRun(random);
+                sprintTicks = run == null ? 0 : run[0];
+                hopping = run != null && run[1] == 1;
+                calmTicks = run == null ? 40 : you.someWalk(random);
+            } else {
+                sprintTicks = between(40, 120);      // пока мало данных: 2–6 секунд бега
+                calmTicks = between(20, 80);         // и 1–4 секунды шагом
+                hopping = random.nextFloat() < 0.7f;
+            }
         }
     }
 

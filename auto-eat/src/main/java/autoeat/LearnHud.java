@@ -17,6 +17,7 @@ final class LearnHud {
                         + ": " + learner.status,
                 "Твоих шагов: " + learner.styleSteps() + (learner.styleReady() ? "" : " (мало)")
                         + ", поворотов камеры: " + camera.samples() + (camera.ready() ? "" : " (мало)"),
+                "Отрезков спринта: " + learner.runCount() + (learner.sprintReady() ? "" : " (мало)"),
                 "Действие: " + learner.actionName(),
                 String.format(Locale.ROOT, "Reward: %+.2f  ε: %.2f", learner.lastReward, learner.epsilon())
         };
