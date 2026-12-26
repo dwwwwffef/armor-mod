@@ -2,6 +2,7 @@ package wardenchests;
 
 import java.util.List;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -10,6 +11,7 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
@@ -28,6 +30,8 @@ public final class WardenChestsClient implements ClientModInitializer {
                 (Supplier<List<BlockPos>>) ChestTracker::walkPath);
         FabricLoader.getInstance().getObjectShare().put("warden_chests:jump",
                 (BiPredicate<BlockPos, BlockPos>) Trails::isJump);
+        FabricLoader.getInstance().getObjectShare().put("warden_chests:warden",
+                (Function<Vec3d, Double>) ChestTracker::wardenDistance);
         KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.warden_chests.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, category));

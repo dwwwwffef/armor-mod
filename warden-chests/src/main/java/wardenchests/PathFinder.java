@@ -30,7 +30,7 @@ final class PathFinder {
     /** What has already been looked up in this search; blocks are read many times otherwise. */
     /** Height a player would stand at in each block, NaN where standing is impossible. */
     private static final Map<BlockPos, Double> FLOORS = new HashMap<>();
-    private static final double WARDEN_BLOCKED = 5.0;
+    private static final double WARDEN_BLOCKED = 7.0;
     private static boolean wardenOnTheWay;
 
     /** Health the player keeps after any fall the path asks for: three and a half hearts. */
@@ -282,7 +282,7 @@ final class PathFinder {
             wardenOnTheWay = true;
             return;
         }
-        price += warden < 10 ? 30.0 : warden < 16 ? 6.0 : 0.0;
+        price += warden < 14 ? 30.0 : warden < 22 ? 8.0 : 0.0;
         double cost = from.cost() + price;
         Double known = costs.get(to);
         if (known == null || cost < known) {

@@ -38,6 +38,9 @@ final class Walker {
     private double bestLeft;     // сколько точек пути оставалось в лучший момент
     private int noProgress;      // тиков без продвижения по пути
     private int fallback;        // тиков идти обычным способом после застревания
+    private final Lively lively = new Lively();
+    private boolean alive;       // живые мелочи: только на маршруте
+    private boolean sneaking;
 
     void reset(MinecraftClient client) {
         path = null;
@@ -54,7 +57,13 @@ final class Walker {
         if (holdingRight) client.options.rightKey.setPressed(false);
         if (holdingBack) client.options.backKey.setPressed(false);
         holdingLeft = holdingRight = holdingBack = false;
+        sneak(client, false);
         Learner.get().pause("пауза");
+    }
+
+    private void sneak(MinecraftClient client, boolean on) {
+        if (on || sneaking) client.options.sneakKey.setPressed(on);
+        sneaking = on;
     }
 
     /** true, если боковую клавишу или «назад» нажал сам игрок, а не мод. */
@@ -82,6 +91,7 @@ final class Walker {
 
     Result tick(MinecraftClient client, BlockPos chest) {
         ClientPlayerEntity player = client.player;
+        alive = false;
         if (inReach(player, chest) && (player.isOnGround() || player.isTouchingWater())) {
             release(client);
             return Result.ARRIVED;
@@ -143,6 +153,8 @@ final class Walker {
         if (index == path.size() - 1 && distance(player, end) < 0.4 && Math.abs(end.getY() - player.getY()) < 1.2) {
             return Result.ARRIVED;
         }
+        alive = true;
+        lively.tick(player);
         move(client, jumps);
         if (++stuck >= 60) {
             Vec3d now = new Vec3d(player.getX(), player.getY(), player.getZ());
@@ -172,7 +184,16 @@ final class Walker {
         double dz = next.getZ() + 0.5 - player.getZ();
         double flat = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float) (MathHelper.atan2(dz, dx) * 180 / Math.PI) - 90f;
-        Aim.turn(player, yaw, CameraLearner.get().walkPitch(10f));
+        float pitch = CameraLearner.get().walkPitch(10f);
+        if (alive && lively.paused() && player.isOnGround()) { // остановились и смотрим по сторонам
+            press(client, false, false, false, false, false);
+            player.setSprinting(false);
+            Aim.turn(player, yaw + lively.glance(), pitch);
+            Learner.get().pause("осматривается");
+            return;
+        }
+        // покачивание только на ходу вдаль, у самой точки целимся ровно
+        Aim.turn(player, alive && flat > 1.2 ? yaw + lively.drift() : yaw, pitch);
         float error = Math.abs(MathHelper.wrapDegrees(yaw - player.getYaw()));
         // при медленном повороте идём только когда смотрим куда надо, иначе будем кружить
         boolean forward = flat > 0.15 && error < (flat > 1.2 ? 25f : 8f);
@@ -208,6 +229,18 @@ final class Walker {
         if (action == Learner.FORWARD_JUMP && !open && !jump) action = Learner.FORWARD;
         if (open && Learner.get().likesSprint()) player.setSprinting(true);
         else if (c.learnWalk) player.setSprinting(false);
+        if (alive) {
+            boolean clear = forward && error < 15f && !leap && straight(player);
+            player.setSprinting(clear && lively.sprint());
+            if (clear && lively.hop()) jump = true;
+            if (lively.quiet()) {
+                if (action == Learner.FORWARD_JUMP) action = Learner.FORWARD;
+            } else if (action == Learner.FORWARD_JUMP && !open && !jump) {
+                action = Learner.FORWARD;
+            }
+            // красться только по ровному: перед прыжком нужна полная скорость
+            sneak(client, lively.sneak() && !jump && !leap);
+        }
         if (action >= 0 && Learner.safe(client.world, player, action)) {
             press(client,
                     action <= Learner.FORWARD_RIGHT,
