@@ -9,20 +9,15 @@ final class LearnHud {
     static void render(DrawContext context) {
         Config c = Config.get();
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!c.learnHud || client.player == null) return;
-        if (c.cameraRecord || c.cameraReplay) {
-            CameraLearner camera = CameraLearner.get();
-            String text = "Камера: запись " + (c.cameraRecord ? "ВКЛ" : "ВЫКЛ") + ", повтор "
-                    + (c.cameraReplay ? "ВКЛ" : "ВЫКЛ") + ", поворотов " + camera.samples()
-                    + (camera.ready() ? "" : " (нужно " + CameraLearner.needed() + ")");
-            context.drawTextWithShadow(client.textRenderer, text, 4, 34, 0xFF55FFFF);
-        }
-        if (!(c.learnWalk || c.learnTrain)) return;
+        if (!(c.learnWalk || c.learnTrain) || !c.learnHud || client.player == null) return;
         Learner learner = Learner.get();
+        CameraLearner camera = CameraLearner.get();
         String[] lines = {
                 "Ходьба " + (c.learnWalk ? "ВКЛ" : "ВЫКЛ") + ", обучение " + (c.learnTrain ? "ВКЛ" : "ВЫКЛ")
                         + ": " + learner.status,
-                "Шаг: " + learner.steps() + "  действие: " + learner.actionName(),
+                "Твоих шагов: " + learner.styleSteps() + (learner.styleReady() ? "" : " (мало)")
+                        + ", поворотов камеры: " + camera.samples() + (camera.ready() ? "" : " (мало)"),
+                "Действие: " + learner.actionName(),
                 String.format(Locale.ROOT, "Reward: %+.2f  ε: %.2f", learner.lastReward, learner.epsilon())
         };
         for (int i = 0; i < lines.length; i++) {

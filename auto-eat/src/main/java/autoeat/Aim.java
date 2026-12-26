@@ -13,7 +13,7 @@ final class Aim {
     /** Поворачивает к цели на один тик и возвращает, сколько градусов ещё осталось. */
     static float turn(ClientPlayerEntity player, float yaw, float pitch) {
         CameraLearner camera = CameraLearner.get();
-        if (Config.get().cameraReplay && camera.ready()) return camera.turn(player, yaw, pitch);
+        if (Config.get().learnWalk && camera.ready()) return camera.turn(player, yaw, pitch);
         float dy = MathHelper.wrapDegrees(yaw - player.getYaw());
         float dp = pitch - player.getPitch();
         float length = (float) Math.sqrt(dy * dy + dp * dp);

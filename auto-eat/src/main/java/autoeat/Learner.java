@@ -41,7 +41,12 @@ final class Learner {
         int version = 1;
         long steps;
         double[][] weights;
+        double[][] style;      // твоя манера: какие клавиши ты жмёшь в какой обстановке
+        long styleSteps;
+        double sprint;         // доля времени со спринтом при беге вперёд
     }
+
+    private static final int STYLE_NEEDED = 150; // около 30 секунд твоей ходьбы
 
     private Brain brain;
     private final Random random = new Random();
@@ -55,6 +60,9 @@ final class Learner {
     private int timer;
     private int still;              // сколько решений подряд почти не двигались
     private boolean controlling;
+    // клавиши за интервал, пока ходишь ты
+    private int held, heldForward, heldLeft, heldRight, heldBack, heldSprint;
+    private boolean jumped;
 
     double lastReward;
     String status = "ожидание";
@@ -71,6 +79,19 @@ final class Learner {
         return brain.steps;
     }
 
+    long styleSteps() {
+        return brain.styleSteps;
+    }
+
+    boolean styleReady() {
+        return brain.styleSteps >= STYLE_NEEDED;
+    }
+
+    /** Бегаешь ли ты обычно со спринтом. */
+    boolean likesSprint() {
+        return styleReady() && brain.sprint > 0.5;
+    }
+
     String actionName() {
         return action < 0 ? "-" : NAMES[action];
     }
@@ -85,6 +106,7 @@ final class Learner {
         action = -1;
         timer = 0;
         still = 0;
+        forget();
         status = why;
     }
 
@@ -104,6 +126,7 @@ final class Learner {
 
         Vec3d pos = new Vec3d(player.getX(), player.getY(), player.getZ());
         Vec3d goal = target != null ? target : pos.add(direction(player.getYaw()).multiply(4));
+        if (!control) remember(client, player);
 
         if (previous != null && ++timer >= INTERVAL) {
             Vec3d moved = pos.subtract(previousPos);
@@ -119,7 +142,8 @@ final class Learner {
                 if (still >= 3) reward -= 0.5;               // застрял
                 reward -= Math.min(2.0, Math.max(0, previousHealth - player.getHealth()) * 0.5);
                 lastReward = reward;
-                int taken = control ? action : observed(client);
+                int taken = control ? action : observed();
+                if (train && !control && taken >= 0) imitate(previous, taken);
                 if (train && taken >= 0) {
                     update(previous, taken, reward, features(client, player, goal));
                 }
@@ -134,12 +158,18 @@ final class Learner {
             previousDirection = to.lengthSquared() < 1e-6 ? direction(player.getYaw()) : to.normalize();
             previousHealth = player.getHealth();
             timer = 0;
+            forget();
             action = control ? choose(client, player, previous, train) : -1;
         }
         return action;
     }
 
     private int choose(MinecraftClient client, ClientPlayerEntity player, double[] x, boolean explore) {
+        // идём свободно — выбираем клавиши так же часто, как ты; упёрлись — выручают веса
+        if (styleReady() && still < 2 && !player.horizontalCollision) {
+            int mine = mimic(client.world, player, x);
+            if (mine >= 0) return mine;
+        }
         boolean exploring = explore && random.nextDouble() < epsilon();
         int best = -1;
         double bestValue = -Double.MAX_VALUE;
@@ -159,6 +189,55 @@ final class Learner {
             }
         }
         return best;
+    }
+
+    /** Случайное действие с теми вероятностями, с какими так поступаешь ты (только вперёд). */
+    private int mimic(World world, ClientPlayerEntity player, double[] x) {
+        double[] p = chances(x);
+        double total = 0;
+        for (int a = 0; a <= FORWARD_RIGHT; a++) {
+            if (p[a] < 0.03 || !safe(world, player, a)) p[a] = 0;
+            total += p[a];
+        }
+        double pick = random.nextDouble() * total;
+        for (int a = 0; a <= FORWARD_RIGHT; a++) {
+            pick -= p[a];
+            if (p[a] > 0 && pick <= 0) return a;
+        }
+        return -1;
+    }
+
+    private double[] chances(double[] x) {
+        double[] p = new double[ACTIONS];
+        double max = -Double.MAX_VALUE;
+        for (int a = 0; a < ACTIONS; a++) {
+            for (int i = 0; i < FEATURES; i++) p[a] += brain.style[a][i] * x[i];
+            max = Math.max(max, p[a]);
+        }
+        double sum = 0;
+        for (int a = 0; a < ACTIONS; a++) sum += p[a] = Math.exp(p[a] - max);
+        for (int a = 0; a < ACTIONS; a++) p[a] /= sum;
+        return p;
+    }
+
+    /** Учимся поступать как ты. */
+    private void imitate(double[] x, int taken) {
+        double[] p = chances(x);
+        double norm = 0;
+        for (double v : x) norm += v * v;
+        for (int a = 0; a < ACTIONS; a++) {
+            double error = (a == taken ? 1 : 0) - p[a];
+            for (int i = 0; i < FEATURES; i++) {
+                double w = brain.style[a][i] + 0.3 * error * x[i] / Math.max(1.0, norm);
+                brain.style[a][i] = MathHelper.clamp(w, -LIMIT, LIMIT);
+            }
+        }
+        if (taken <= FORWARD_RIGHT && held > 0) {
+            double share = (double) heldSprint / held;
+            brain.sprint += (share - brain.sprint) * Math.max(0.01, 1.0 / (brain.styleSteps + 1));
+        }
+        brain.styleSteps++;
+        dirty = true;
     }
 
     private double value(int a, double[] x) {
@@ -260,13 +339,29 @@ final class Learner {
         return 5;
     }
 
-    /** Какое действие сейчас выполняется клавишами. */
-    private static int observed(MinecraftClient client) {
-        boolean f = client.options.forwardKey.isPressed();
-        boolean l = client.options.leftKey.isPressed();
-        boolean r = client.options.rightKey.isPressed();
-        boolean b = client.options.backKey.isPressed();
-        if (f && client.options.jumpKey.isPressed()) return FORWARD_JUMP;
+    /** Копим клавиши каждый тик, чтобы не пропустить короткий прыжок. */
+    private void remember(MinecraftClient client, ClientPlayerEntity player) {
+        held++;
+        if (client.options.forwardKey.isPressed()) heldForward++;
+        if (client.options.leftKey.isPressed()) heldLeft++;
+        if (client.options.rightKey.isPressed()) heldRight++;
+        if (client.options.backKey.isPressed()) heldBack++;
+        if (client.options.jumpKey.isPressed()) jumped = true;
+        if (player.isSprinting()) heldSprint++;
+    }
+
+    private void forget() {
+        held = heldForward = heldLeft = heldRight = heldBack = heldSprint = 0;
+        jumped = false;
+    }
+
+    /** Что ты делал большую часть интервала. */
+    private int observed() {
+        boolean f = heldForward * 2 > held;
+        boolean l = heldLeft * 2 > held;
+        boolean r = heldRight * 2 > held;
+        boolean b = heldBack * 2 > held;
+        if (f && jumped) return FORWARD_JUMP;
         if (f && l) return FORWARD_LEFT;
         if (f && r) return FORWARD_RIGHT;
         if (f) return FORWARD;
@@ -300,6 +395,7 @@ final class Learner {
     void reset() {
         brain = new Brain();
         brain.weights = initial();
+        brain.style = new double[ACTIONS][FEATURES];
         lastReward = 0;
         pause("память сброшена");
         dirty = true;
@@ -316,11 +412,20 @@ final class Learner {
             brain = new Brain();
             brain.weights = initial();
         }
+        if (!shaped(brain.style)) { // память от прошлой версии: манеры в ней ещё нет
+            brain.style = new double[ACTIONS][FEATURES];
+            brain.styleSteps = 0;
+            brain.sprint = 0;
+        }
     }
 
     private static boolean valid(Brain b) {
-        if (b == null || b.version != 1 || b.weights == null || b.weights.length != ACTIONS) return false;
-        for (double[] row : b.weights) {
+        return b != null && b.version == 1 && shaped(b.weights);
+    }
+
+    private static boolean shaped(double[][] table) {
+        if (table == null || table.length != ACTIONS) return false;
+        for (double[] row : table) {
             if (row == null || row.length != FEATURES) return false;
             for (double v : row) {
                 if (!Double.isFinite(v) || Math.abs(v) > LIMIT) return false;

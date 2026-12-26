@@ -81,7 +81,7 @@ final class CameraLearner {
 
     /** Наклон камеры при ходьбе, выученный у тебя. */
     float walkPitch(float fallback) {
-        return Config.get().cameraReplay && memory.walkTicks >= 100 ? memory.walkPitch : fallback;
+        return Config.get().learnWalk && memory.walkTicks >= 100 ? memory.walkPitch : fallback;
     }
 
     /** Прерывает запись текущего поворота (меню, мод управляет сам). */

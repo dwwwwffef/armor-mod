@@ -86,7 +86,7 @@ public class AutoEatClient implements ClientModInitializer {
     /** Запоминаем повороты только тогда, когда камерой управляешь ты. */
     private void watchCamera(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
-        if (!Config.get().cameraRecord || player == null || !player.isAlive() || client.currentScreen != null
+        if (!Config.get().learnTrain || player == null || !player.isAlive() || client.currentScreen != null
                 || client.isPaused() || storage.busy()) {
             CameraLearner.get().pause();
         } else {

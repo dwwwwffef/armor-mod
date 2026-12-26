@@ -18,35 +18,34 @@ public class LearnScreen extends Screen {
     protected void init() {
         Config c = Config.get();
         int x = width / 2 - 100;
-        button(x, 40, "Обучаемая ходьба: " + (c.learnWalk ? "ВКЛ" : "ВЫКЛ"), () -> {
-            c.learnWalk = !c.learnWalk;
-            if (!c.learnWalk) stopMoving();
-        });
-        button(x, 64, "Обучение: " + (c.learnTrain ? "ВКЛ" : "ВЫКЛ"), () -> {
+        button(x, 40, "Обучение (ходьба и камера): " + onOff(c.learnTrain), () -> {
             c.learnTrain = !c.learnTrain;
             Learner.get().pause("ожидание");
-            Learner.get().save();
+            save();
         });
-        button(x, 88, "HUD: " + (c.learnHud ? "ВКЛ" : "ВЫКЛ"), () -> c.learnHud = !c.learnHud);
-        button(x, 112, "Сбросить память/веса", () -> {
-            Learner.get().reset();
-            message = "Веса сброшены";
-        });
-        button(x, 136, 98, "Запись камеры: " + (c.cameraRecord ? "ВКЛ" : "ВЫКЛ"), () -> {
-            c.cameraRecord = !c.cameraRecord;
-            CameraLearner.get().save();
-        });
-        button(x + 102, 136, 98, "Повтор камеры: " + (c.cameraReplay ? "ВКЛ" : "ВЫКЛ"), () -> {
-            c.cameraReplay = !c.cameraReplay;
-            if (c.cameraReplay && !CameraLearner.get().ready()) {
-                message = "Мало поворотов: включи запись и поиграй сам";
+        button(x, 64, "Ходьба и камера по-моему: " + onOff(c.learnWalk), () -> {
+            c.learnWalk = !c.learnWalk;
+            if (!c.learnWalk) stopMoving();
+            else if (!Learner.get().styleReady() || !CameraLearner.get().ready()) {
+                message = "Мало данных: включи обучение и походи сам";
             }
         });
-        button(x, 160, 98, "Сбросить камеру", () -> {
+        button(x, 88, "HUD: " + onOff(c.learnHud), () -> c.learnHud = !c.learnHud);
+        button(x, 112, "Сбросить всё выученное", () -> {
+            Learner.get().reset();
             CameraLearner.get().reset();
-            message = "Камера сброшена";
+            message = "Память сброшена";
         });
-        button(x + 102, 160, 98, "Назад", this::close);
+        button(x, 136, "Назад", this::close);
+    }
+
+    private static String onOff(boolean value) {
+        return value ? "ВКЛ" : "ВЫКЛ";
+    }
+
+    private static void save() {
+        Learner.get().save();
+        CameraLearner.get().save();
     }
 
     /** Сразу отпускает все клавиши движения и гасит горизонтальную скорость. */
@@ -57,29 +56,26 @@ public class LearnScreen extends Screen {
         client.options.rightKey.setPressed(false);
         client.options.jumpKey.setPressed(false);
         if (client.player != null) client.player.setVelocity(0, client.player.getVelocity().y, 0);
+        if (client.player != null) client.player.setSprinting(false);
         Learner.get().pause("остановлена");
-        Learner.get().save();
+        save();
     }
 
     private void button(int x, int y, String label, Runnable action) {
-        button(x, y, 200, label, action);
-    }
-
-    private void button(int x, int y, int w, String label, Runnable action) {
         addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> {
             action.run();
             Config.save();
             if (client.currentScreen == this) clearAndInit();
-        }).dimensions(x, y, w, 20).build());
+        }).dimensions(x, y, 200, 20).build());
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, "Выучено шагов: " + Learner.get().steps()
+        context.drawCenteredTextWithShadow(textRenderer, "Твоих шагов: " + Learner.get().styleSteps()
                         + ", поворотов камеры: " + CameraLearner.get().samples(),
                 width / 2, 18, 0xFFFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 188, 0xFFFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 164, 0xFFFFFF55);
     }
 
     @Override

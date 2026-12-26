@@ -29,11 +29,9 @@ public class Config {
     public List<Chest> baseChests = new ArrayList<>(); // сундуки базы: только открыть
     public List<Chest> fullChests = new ArrayList<>(); // заполненные склады
 
-    public boolean learnWalk = false;  // модель управляет ходьбой
-    public boolean learnTrain = false; // модель учится (обновляет веса)
+    public boolean learnWalk = false;  // мод ходит и крутит камеру по выученному
+    public boolean learnTrain = false; // запоминает твою ходьбу и камеру
     public boolean learnHud = true;
-    public boolean cameraRecord = false; // запоминать твои повороты камеры
-    public boolean cameraReplay = false; // поворачивать камеру в твоей манере
 
     public record Chest(String world, int x, int y, int z) {}
 

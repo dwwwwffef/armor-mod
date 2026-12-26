@@ -123,20 +123,24 @@ final class Walker {
 
         Config c = Config.get();
         int action = -1;
-        if (c.learnWalk || c.learnTrain) {
+        if (c.learnWalk) {
             BlockPos aim = path.get(Math.min(path.size() - 1, index + 2));
             Vec3d point = new Vec3d(aim.getX() + 0.5, aim.getY(), aim.getZ() + 0.5);
             // у самого конца пути и при развороте модель не управляет: нужна точность
-            boolean drive = c.learnWalk && fallback == 0
-                    && remaining > 2 && error < 30f;
-            if (drive || c.learnTrain) action = Learner.get().tick(client, player, point, drive);
+            boolean drive = fallback == 0 && remaining > 2 && error < 30f;
+            // клавиши мода за твою манеру не принимаем: учим веса только когда ведёт модель
+            if (drive) action = Learner.get().tick(client, player, point, true);
             else Learner.get().pause("обычная ходьба");
-            if (!drive) action = -1;
         }
+        // бежать и прыгать на ходу можно только по ровному прямому участку
+        boolean open = c.learnWalk && forward && error < 15f && straight(player);
+        if (action == Learner.FORWARD_JUMP && !open && !jump) action = Learner.FORWARD;
+        if (open && Learner.get().likesSprint()) player.setSprinting(true);
+        else if (c.learnWalk) player.setSprinting(false);
         if (action >= 0 && Learner.safe(client.world, player, action)) {
             press(client,
                     action <= Learner.FORWARD_RIGHT,
-                    action == Learner.FORWARD_JUMP || player.isTouchingWater(),
+                    action == Learner.FORWARD_JUMP || jump,
                     action == Learner.FORWARD_LEFT || action == Learner.LEFT,
                     action == Learner.FORWARD_RIGHT || action == Learner.RIGHT,
                     action == Learner.BACK);
@@ -157,6 +161,18 @@ final class Walker {
             stuck = 0;
         }
         return Result.WALKING;
+    }
+
+    /** Следующие несколько блоков пути идут по прямой и на одной высоте. */
+    private boolean straight(ClientPlayerEntity player) {
+        if (index + 4 >= path.size()) return false;
+        BlockPos first = path.get(index);
+        BlockPos step = path.get(index + 1).subtract(first);
+        if (Math.abs(first.getY() - player.getY()) > 0.6) return false;
+        for (int i = index + 1; i <= index + 4; i++) {
+            if (step.getY() != 0 || !path.get(i).subtract(path.get(i - 1)).equals(step)) return false;
+        }
+        return true;
     }
 
     private static boolean close(ClientPlayerEntity player, BlockPos node) {
