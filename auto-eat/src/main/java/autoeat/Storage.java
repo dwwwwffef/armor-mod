@@ -33,6 +33,8 @@ final class Storage {
     private int tries;
     private int idle;
     private int lastCount;
+    private static final int RETRY = 200;  // 10 секунд
+    private static final int RETRIES = 6;
     private int cooldown;
     private int arrived;
     private boolean wasEnabled;   // чтобы заметить включение (и запуск игры)
@@ -177,7 +179,7 @@ final class Storage {
         if (died) {
             died = false;
             startPending = true;
-            cooldown = 100; // 5 секунд на спавне, чтобы всё прогрузилось
+            cooldown = 200; // 10 секунд после смерти: раньше команда не сработает
             say(client, "Умер: начинаю круг заново");
         }
         if (busy()) {
@@ -229,14 +231,27 @@ final class Storage {
                         fail(client, "сундуки далеко, а команда 1 не задана");
                     } else {
                         command(client, c.command1);
+                        tries = 0;
                         next(State.TELEPORT);
                     }
                 }
             }
             case TELEPORT -> {
-                // ждём, пока перенесёт (или 15 секунд), потом ещё 3 секунды на прогрузку
+                // ждём переноса; если через 10 секунд рядом нет своих сундуков, повторяем команду
                 double moved = from.distanceTo(new Vec3d(player.getX(), player.getY(), player.getZ()));
-                if (arrived == 0 && (moved > 8 || ticks > 300)) arrived = ticks;
+                boolean there = !nearby(client, c.chests, c.fullChests).isEmpty()
+                        || !nearby(client, c.baseChests, List.of()).isEmpty();
+                if (arrived == 0 && there && (moved > 8 || ticks >= RETRY)) arrived = ticks;
+                if (arrived == 0 && ticks >= RETRY && client.currentScreen == null) {
+                    if (++tries > RETRIES) {
+                        fail(client, "команда 1 не переносит к сундукам");
+                    } else {
+                        say(client, "§eНе перенесло, повторяю команду (" + tries + "/" + RETRIES + ")");
+                        from = new Vec3d(player.getX(), player.getY(), player.getZ());
+                        command(client, c.command1);
+                        ticks = 0;
+                    }
+                }
                 if (arrived > 0 && ticks - arrived >= 60) {
                     plan(client, c);
                     if (stops.isEmpty()) fail(client, "после команды рядом нет подходящих сундуков");
