@@ -135,6 +135,24 @@ public final class ChestTracker {
         return m.find() ? m.group(1) : null;
     }
 
+    /** The way being walked now: home, or to the first chest of the route. Read by the auto-eat mod. */
+    static List<BlockPos> walkPath() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!active(client) || System.currentTimeMillis() < settledAt) {
+            return List.of();
+        }
+        String world = worldKey(client);
+        BlockPos home = Base.returning() ? Base.point(world) : null;
+        if (home != null) {
+            return PathFinder.path(home);
+        }
+        if (!ChestConfig.get().route || world.endsWith(UNKNOWN)) {
+            return List.of();
+        }
+        List<Route.Target> route = Route.current(world);
+        return route.isEmpty() ? List.of() : PathFinder.path(route.get(0).pos());
+    }
+
     private static boolean active(MinecraftClient client) {
         ChestConfig config = ChestConfig.get();
         return config.warden && client.world != null && client.player != null;

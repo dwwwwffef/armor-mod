@@ -1,10 +1,15 @@
 package wardenchests;
 
+import java.util.List;
+import java.util.function.BiPredicate;
+import java.util.function.Supplier;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
@@ -18,6 +23,11 @@ public final class WardenChestsClient implements ClientModInitializer {
         Trails.load();
         ClientTickEvents.END_CLIENT_TICK.register(Trails::tick);
         Loot.register();
+        // For the auto-eat mod, which can walk this way by itself.
+        FabricLoader.getInstance().getObjectShare().put("warden_chests:path",
+                (Supplier<List<BlockPos>>) ChestTracker::walkPath);
+        FabricLoader.getInstance().getObjectShare().put("warden_chests:jump",
+                (BiPredicate<BlockPos, BlockPos>) Trails::isJump);
         KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.warden_chests.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, category));

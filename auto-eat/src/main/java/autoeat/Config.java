@@ -32,6 +32,7 @@ public class Config {
     public boolean learnWalk = false;  // мод ходит и крутит камеру по выученному
     public boolean learnTrain = false; // запоминает твою ходьбу и камеру
     public boolean learnHud = true;
+    public transient boolean followRoute; // не сохраняется: после перезапуска мод сам не пойдёт
 
     public record Chest(String world, int x, int y, int z) {}
 

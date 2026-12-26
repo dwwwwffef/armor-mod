@@ -25,7 +25,10 @@ public class LearnScreen extends Screen {
         });
         button(x, 64, "Ходьба и камера по-моему: " + onOff(c.learnWalk), () -> {
             c.learnWalk = !c.learnWalk;
-            if (!c.learnWalk) stopMoving();
+            if (!c.learnWalk) {
+                c.followRoute = false;
+                stopMoving();
+            }
             else if (!Learner.get().styleReady() || !CameraLearner.get().ready()) {
                 message = "Мало данных: включи обучение и походи сам";
             }
@@ -36,7 +39,14 @@ public class LearnScreen extends Screen {
             CameraLearner.get().reset();
             message = "Память сброшена";
         });
-        button(x, 136, "Назад", this::close);
+        button(x, 136, "Идти по маршруту сундуков: " + onOff(c.followRoute), () -> {
+            c.followRoute = !c.followRoute;
+            if (c.followRoute) {
+                c.learnWalk = true;
+                message = "Закрой меню, чтобы пойти. Стоп: клавиша L";
+            }
+        });
+        button(x, 160, "Назад", this::close);
     }
 
     private static String onOff(boolean value) {
@@ -75,7 +85,7 @@ public class LearnScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, "Твоих шагов: " + Learner.get().styleSteps()
                         + ", поворотов камеры: " + CameraLearner.get().samples(),
                 width / 2, 18, 0xFFFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 164, 0xFFFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 188, 0xFFFFFF55);
     }
 
     @Override

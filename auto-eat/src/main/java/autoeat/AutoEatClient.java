@@ -39,6 +39,7 @@ public class AutoEatClient implements ClientModInitializer {
     private int cooldown;
     private ClientPlayerEntity owner;
     private final Storage storage = new Storage();
+    private final RouteFollower follower = new RouteFollower();
     private int saveTimer;
 
     @Override
@@ -72,12 +73,14 @@ public class AutoEatClient implements ClientModInitializer {
             }
             while (stop.wasPressed()) {
                 storage.stop(client, "нажата клавиша стоп");
+                follower.stop(client, "нажата клавиша стоп");
                 Config.get().storage = false;
                 Config.save();
             }
             Pvp.tick(client);
             tick(client);
             storage.tick(client, state != State.IDLE);
+            follower.tick(client, storage);
             learn(client);
             watchCamera(client);
         });
@@ -87,7 +90,7 @@ public class AutoEatClient implements ClientModInitializer {
     private void watchCamera(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
         if (!Config.get().learnTrain || player == null || !player.isAlive() || client.currentScreen != null
-                || client.isPaused() || storage.busy()) {
+                || client.isPaused() || storage.busy() || follower.walking()) {
             CameraLearner.get().pause();
         } else {
             CameraLearner.get().watch(client, player);
@@ -104,14 +107,14 @@ public class AutoEatClient implements ClientModInitializer {
         Config c = Config.get();
         ClientPlayerEntity player = client.player;
         if (!c.learnTrain) { // без обучения наблюдать нечего
-            if (!storage.walking()) Learner.get().pause("ожидание");
+            if (!storage.walking() && !follower.walking()) Learner.get().pause("ожидание");
             return;
         }
         if (player == null || client.world == null || !player.isAlive()) {
             Learner.get().pause("ожидание");
         } else if (client.currentScreen != null || client.isPaused()) {
             Learner.get().pause("пауза (открыто меню)");
-        } else if (!storage.walking()) {
+        } else if (!storage.walking() && !follower.walking()) {
             boolean moving = client.options.forwardKey.isPressed() || client.options.backKey.isPressed()
                     || client.options.leftKey.isPressed() || client.options.rightKey.isPressed();
             boolean normal = (player.isOnGround() || player.isTouchingWater()) && !player.getAbilities().flying

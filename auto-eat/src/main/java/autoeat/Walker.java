@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.function.BiPredicate;
 
 /** Простой поиск пути (по блокам, со ступенькой вверх и спуском до 3) и ходьба по нему. */
 final class Walker {
@@ -98,6 +99,74 @@ final class Walker {
         }
         while (index < path.size() - 1 && close(player, path.get(index))) index++;
 
+        move(client, null);
+
+        // раз в 2 секунды проверяем, что не застряли
+        if (++stuck >= 60) {
+            Vec3d now = new Vec3d(player.getX(), player.getY(), player.getZ());
+            if (now.distanceTo(last) < 1.0) {
+                path = null;
+                fallback = 0;
+                release(client);
+                if (++repaths > 3) return Result.FAILED;
+            }
+            last = now;
+            stuck = 0;
+        }
+        return Result.WALKING;
+    }
+
+    /**
+     * Один тик ходьбы по готовому пути мода на сундуки.
+     *
+     * @param jumps на каких шагах ты обычно прыгаешь (из записанных троп); может быть null
+     */
+    Result follow(MinecraftClient client, List<BlockPos> route, BiPredicate<BlockPos, BlockPos> jumps) {
+        ClientPlayerEntity player = client.player;
+        if (route != path) { // путь перестроен: продолжаем с ближайшей точки
+            path = route;
+            target = null;
+            index = 0;
+            double best = Double.MAX_VALUE;
+            for (int i = 0; i < path.size(); i++) {
+                double d = path.get(i).getSquaredDistance(player.getBlockPos());
+                if (d < best) {
+                    best = d;
+                    index = i;
+                }
+            }
+            bestLeft = Double.MAX_VALUE;
+            noProgress = 0;
+        }
+        while (index < path.size() - 1 && (close(player, path.get(index)) || passed(player))) index++;
+        BlockPos end = path.get(path.size() - 1);
+        if (index == path.size() - 1 && distance(player, end) < 0.4 && Math.abs(end.getY() - player.getY()) < 1.2) {
+            return Result.ARRIVED;
+        }
+        move(client, jumps);
+        if (++stuck >= 60) {
+            Vec3d now = new Vec3d(player.getX(), player.getY(), player.getZ());
+            if (now.distanceTo(last) < 1.0) fallback = 40; // застрял: идём без модели, точнее
+            last = now;
+            stuck = 0;
+        }
+        return Result.WALKING;
+    }
+
+    private static double distance(ClientPlayerEntity player, BlockPos node) {
+        return Math.hypot(node.getX() + 0.5 - player.getX(), node.getZ() + 0.5 - player.getZ());
+    }
+
+    /** Точку чуть проскочили: не разворачиваемся назад, а идём к следующей. */
+    private boolean passed(ClientPlayerEntity player) {
+        BlockPos node = path.get(index);
+        BlockPos after = path.get(index + 1);
+        return Math.abs(node.getY() - player.getY()) < 1.0 && distance(player, node) < 1.2
+                && distance(player, after) < Math.hypot(after.getX() - node.getX(), after.getZ() - node.getZ());
+    }
+
+    private void move(MinecraftClient client, BiPredicate<BlockPos, BlockPos> jumps) {
+        ClientPlayerEntity player = client.player;
         BlockPos next = path.get(index);
         double dx = next.getX() + 0.5 - player.getX();
         double dz = next.getZ() + 0.5 - player.getZ();
@@ -109,6 +178,8 @@ final class Walker {
         boolean forward = flat > 0.15 && error < (flat > 1.2 ? 25f : 8f);
         boolean jump = player.isTouchingWater()
                 || forward && next.getY() > player.getY() + 0.6 && flat < 1.4;
+        boolean leap = jumps != null && index > 0 && jumps.test(path.get(index - 1), next);
+        if (leap && forward && player.isOnGround() && distance(player, path.get(index - 1)) < 0.8) jump = true;
 
         // продвижение по пути: если модель топчется, на время берём обычную ходьбу
         double remaining = path.size() - index;
@@ -127,7 +198,7 @@ final class Walker {
             BlockPos aim = path.get(Math.min(path.size() - 1, index + 2));
             Vec3d point = new Vec3d(aim.getX() + 0.5, aim.getY(), aim.getZ() + 0.5);
             // у самого конца пути и при развороте модель не управляет: нужна точность
-            boolean drive = fallback == 0 && remaining > 2 && error < 30f;
+            boolean drive = fallback == 0 && !leap && remaining > 2 && error < 30f;
             // клавиши мода за твою манеру не принимаем: учим веса только когда ведёт модель
             if (drive) action = Learner.get().tick(client, player, point, true);
             else Learner.get().pause("обычная ходьба");
@@ -147,20 +218,6 @@ final class Walker {
         } else {
             press(client, forward, jump, false, false, false);
         }
-
-        // раз в 2 секунды проверяем, что не застряли
-        if (++stuck >= 60) {
-            Vec3d now = new Vec3d(player.getX(), player.getY(), player.getZ());
-            if (now.distanceTo(last) < 1.0) {
-                path = null;
-                fallback = 0;
-                release(client);
-                if (++repaths > 3) return Result.FAILED;
-            }
-            last = now;
-            stuck = 0;
-        }
-        return Result.WALKING;
     }
 
     /** Следующие несколько блоков пути идут по прямой и на одной высоте. */
