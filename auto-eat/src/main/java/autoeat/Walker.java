@@ -58,6 +58,7 @@ final class Walker {
         if (holdingBack) client.options.backKey.setPressed(false);
         holdingLeft = holdingRight = holdingBack = false;
         sneak(client, false);
+        if (alive && client.player != null) client.player.setSprinting(false);
         Learner.get().pause("пауза");
     }
 
@@ -91,7 +92,7 @@ final class Walker {
 
     Result tick(MinecraftClient client, BlockPos chest) {
         ClientPlayerEntity player = client.player;
-        alive = false;
+        alive = Config.get().learnWalk; // на складе тоже по-твоему: камера, спринт, прыжки
         if (inReach(player, chest) && (player.isOnGround() || player.isTouchingWater())) {
             release(client);
             return Result.ARRIVED;
@@ -107,8 +108,10 @@ final class Walker {
             last = new Vec3d(player.getX(), player.getY(), player.getZ());
             if (path == null) return Result.FAILED;
         }
-        while (index < path.size() - 1 && close(player, path.get(index))) index++;
+        while (index < path.size() - 1 && (close(player, path.get(index))
+                || alive && (passed(player) || nearer(player)))) index++;
 
+        if (alive) lively.tick(player);
         move(client, null);
 
         // раз в 2 секунды проверяем, что не застряли
@@ -267,7 +270,8 @@ final class Walker {
         if (alive) {
             boolean clear = forward && error < 15f && !leap && straight(player);
             // спринт — где можно идти прямо; прыжки — только на ровном прямом участке
-            player.setSprinting(forward && !leap && error < 25f && reach > 1.8 && lively.sprint());
+            player.setSprinting(forward && !leap && error < 25f && reach > 1.8 && lively.sprint()
+                    && (target == null || path.size() - index > 3)); // у сундука не разгоняемся
             if (clear && lively.hop()) jump = true;
             if (lively.quiet()) {
                 if (action == Learner.FORWARD_JUMP) action = Learner.FORWARD;
