@@ -40,6 +40,10 @@ public class LearnScreen extends Screen {
             message = "Память сброшена";
         });
         button(x, 136, "Идти по маршруту сундуков: " + onOff(c.followRoute), () -> {
+            if (!c.followRoute && !CameraLearner.get().ready()) {
+                message = "Сначала обучи камеру: " + CameraLearner.get().samples() + "/" + CameraLearner.needed();
+                return;
+            }
             c.followRoute = !c.followRoute;
             if (c.followRoute) {
                 c.learnWalk = true;

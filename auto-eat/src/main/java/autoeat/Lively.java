@@ -7,15 +7,14 @@ import net.minecraft.util.math.Vec3d;
 import java.util.Random;
 import java.util.function.Function;
 
-/** Живые мелочи на маршруте: спринт рывками, прыжки, короткие остановки, взгляд по сторонам. */
+/** Живые мелочи на маршруте: спринт рывками, прыжки, тишина у вардена. */
 final class Lively {
     private static final double QUIET = 16;  // ближе к вардену не бегаем и не прыгаем: услышит
     private static final double SNEAK = 10;  // ещё ближе крадёмся
 
     private final Random random = new Random();
-    private int sprintTicks, calmTicks, pauseTicks, untilPause = 200, driftTicks;
+    private int sprintTicks, calmTicks;
     private boolean hopping;
-    private float glance, drift, driftGoal;
     double warden = Double.MAX_VALUE;
 
     @SuppressWarnings("unchecked")
@@ -31,20 +30,6 @@ final class Lively {
             calmTicks = between(20, 80);         // 1–4 секунды шагом
             hopping = random.nextFloat() < 0.7f; // чаще всего бежим с прыжками
         }
-        if (pauseTicks > 0) pauseTicks--;
-        else if (--untilPause <= 0) {
-            untilPause = between(160, 500);      // раз в 8–25 секунд
-            if (!quiet()) {
-                pauseTicks = between(8, 28);
-                glance = (random.nextBoolean() ? 1 : -1) * between(25, 70);
-            }
-        }
-        if (quiet()) pauseTicks = 0;             // рядом с варденом не стоим
-        if (--driftTicks <= 0) {
-            driftTicks = between(10, 35);
-            driftGoal = random.nextFloat() * 8 - 4;
-        }
-        drift += (driftGoal - drift) * 0.15f;
     }
 
     boolean quiet() {
@@ -61,20 +46,6 @@ final class Lively {
 
     boolean hop() {
         return sprint() && hopping;
-    }
-
-    boolean paused() {
-        return pauseTicks > 0;
-    }
-
-    /** На сколько градусов отвести взгляд во время остановки. */
-    float glance() {
-        return glance;
-    }
-
-    /** Лёгкое покачивание взгляда на ходу. */
-    float drift() {
-        return drift;
     }
 
     private int between(int from, int to) {

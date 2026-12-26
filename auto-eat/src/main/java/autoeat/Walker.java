@@ -148,7 +148,8 @@ final class Walker {
             bestLeft = Double.MAX_VALUE;
             noProgress = 0;
         }
-        while (index < path.size() - 1 && (close(player, path.get(index)) || passed(player))) index++;
+        while (index < path.size() - 1 && (close(player, path.get(index)) || passed(player)
+                || nearer(player))) index++;
         BlockPos end = path.get(path.size() - 1);
         if (index == path.size() - 1 && distance(player, end) < 0.4 && Math.abs(end.getY() - player.getY()) < 1.2) {
             return Result.ARRIVED;
@@ -177,26 +178,60 @@ final class Walker {
                 && distance(player, after) < Math.hypot(after.getX() - node.getX(), after.getZ() - node.getZ());
     }
 
+    /** Следующая точка уже ближе текущей: идём по прямой и не возвращаемся назад. */
+    private boolean nearer(ClientPlayerEntity player) {
+        BlockPos node = path.get(index);
+        BlockPos after = path.get(index + 1);
+        return after.getY() == node.getY() && Math.abs(node.getY() - player.getY()) < 0.6
+                && distance(player, node) < 2.5 && distance(player, after) < distance(player, node);
+    }
+
+    /** Самая дальняя из ближних точек пути, до которой можно пройти по прямой. */
+    private BlockPos ahead(World world, ClientPlayerEntity player) {
+        BlockPos best = path.get(index);
+        for (int i = index; i <= Math.min(path.size() - 1, index + 6); i++) {
+            BlockPos node = path.get(i);
+            if (Math.abs(node.getY() - player.getY()) > 0.6 || !clearLine(world, player, node)) break;
+            best = node;
+        }
+        return best;
+    }
+
+    private static boolean clearLine(World world, ClientPlayerEntity player, BlockPos to) {
+        double dx = to.getX() + 0.5 - player.getX();
+        double dz = to.getZ() + 0.5 - player.getZ();
+        double length = Math.hypot(dx, dz);
+        if (length < 0.4) return true;
+        for (double d = 0.4; d <= length; d += 0.4) {
+            for (double side = -0.3; side <= 0.3; side += 0.6) { // ширина игрока
+                BlockPos cell = BlockPos.ofFloored(player.getX() + (dx * d - dz * side) / length, to.getY(),
+                        player.getZ() + (dz * d + dx * side) / length);
+                if (!standable(world, cell)) return false;
+            }
+        }
+        return true;
+    }
+
     private void move(MinecraftClient client, BiPredicate<BlockPos, BlockPos> jumps) {
         ClientPlayerEntity player = client.player;
         BlockPos next = path.get(index);
         double dx = next.getX() + 0.5 - player.getX();
         double dz = next.getZ() + 0.5 - player.getZ();
         double flat = Math.sqrt(dx * dx + dz * dz);
-        float yaw = (float) (MathHelper.atan2(dz, dx) * 180 / Math.PI) - 90f;
-        float pitch = CameraLearner.get().walkPitch(10f);
-        if (alive && lively.paused() && player.isOnGround()) { // остановились и смотрим по сторонам
-            press(client, false, false, false, false, false);
-            player.setSprinting(false);
-            Aim.turn(player, yaw + lively.glance(), pitch);
-            Learner.get().pause("осматривается");
-            return;
-        }
-        // покачивание только на ходу вдаль, у самой точки целимся ровно
-        Aim.turn(player, alive && flat > 1.2 ? yaw + lively.drift() : yaw, pitch);
+        // камеру ведём не на ближайший блок, а дальше по пути, пока туда можно идти прямо
+        BlockPos aim = alive ? ahead(client.world, player) : next;
+        double ax = aim.getX() + 0.5 - player.getX();
+        double az = aim.getZ() + 0.5 - player.getZ();
+        double reach = Math.hypot(ax, az);
+        float yaw = (float) (MathHelper.atan2(az, ax) * 180 / Math.PI) - 90f;
         float error = Math.abs(MathHelper.wrapDegrees(yaw - player.getYaw()));
+        // мелкое отклонение на ходу не поправляем: камера не дёргается
+        if (!alive || error > 6f || reach < 1.5) {
+            Aim.turn(player, yaw, CameraLearner.get().walkPitch(10f));
+            error = Math.abs(MathHelper.wrapDegrees(yaw - player.getYaw()));
+        }
         // при медленном повороте идём только когда смотрим куда надо, иначе будем кружить
-        boolean forward = flat > 0.15 && error < (flat > 1.2 ? 25f : 8f);
+        boolean forward = flat > 0.15 && error < (reach > 2 ? 40f : reach > 1.2 ? 25f : 8f);
         boolean jump = player.isTouchingWater()
                 || forward && next.getY() > player.getY() + 0.6 && flat < 1.4;
         boolean leap = jumps != null && index > 0 && jumps.test(path.get(index - 1), next);
@@ -216,8 +251,8 @@ final class Walker {
         Config c = Config.get();
         int action = -1;
         if (c.learnWalk) {
-            BlockPos aim = path.get(Math.min(path.size() - 1, index + 2));
-            Vec3d point = new Vec3d(aim.getX() + 0.5, aim.getY(), aim.getZ() + 0.5);
+            BlockPos goal = path.get(Math.min(path.size() - 1, index + 2));
+            Vec3d point = new Vec3d(goal.getX() + 0.5, goal.getY(), goal.getZ() + 0.5);
             // у самого конца пути и при развороте модель не управляет: нужна точность
             boolean drive = fallback == 0 && !leap && remaining > 2 && error < 30f;
             // клавиши мода за твою манеру не принимаем: учим веса только когда ведёт модель
