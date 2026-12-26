@@ -9,10 +9,11 @@ final class LearnHud {
     static void render(DrawContext context) {
         Config c = Config.get();
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!c.learnWalk || !c.learnHud || client.player == null) return;
+        if (!(c.learnWalk || c.learnTrain) || !c.learnHud || client.player == null) return;
         Learner learner = Learner.get();
         String[] lines = {
-                "Ходьба: " + learner.status + " (" + c.learnMode.label + ")",
+                "Ходьба " + (c.learnWalk ? "ВКЛ" : "ВЫКЛ") + ", обучение " + (c.learnTrain ? "ВКЛ" : "ВЫКЛ")
+                        + ": " + learner.status,
                 "Шаг: " + learner.steps() + "  действие: " + learner.actionName(),
                 String.format(Locale.ROOT, "Reward: %+.2f  ε: %.2f", learner.lastReward, learner.epsilon())
         };

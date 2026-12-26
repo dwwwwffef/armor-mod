@@ -22,10 +22,10 @@ public class LearnScreen extends Screen {
             c.learnWalk = !c.learnWalk;
             if (!c.learnWalk) stopMoving();
         });
-        button(x, 64, "Режим: " + c.learnMode.label, () -> {
-            Config.LearnMode[] all = Config.LearnMode.values();
-            c.learnMode = all[(c.learnMode.ordinal() + 1) % all.length];
-            stopMoving();
+        button(x, 64, "Обучение: " + (c.learnTrain ? "ВКЛ" : "ВЫКЛ"), () -> {
+            c.learnTrain = !c.learnTrain;
+            Learner.get().pause("ожидание");
+            Learner.get().save();
         });
         button(x, 88, "HUD: " + (c.learnHud ? "ВКЛ" : "ВЫКЛ"), () -> c.learnHud = !c.learnHud);
         button(x, 112, "Сбросить память/веса", () -> {

@@ -84,7 +84,10 @@ public class AutoEatClient implements ClientModInitializer {
         }
         Config c = Config.get();
         ClientPlayerEntity player = client.player;
-        if (!c.learnWalk) return;
+        if (!c.learnTrain) { // без обучения наблюдать нечего
+            if (!storage.walking()) Learner.get().pause("ожидание");
+            return;
+        }
         if (player == null || client.world == null || !player.isAlive()) {
             Learner.get().pause("ожидание");
         } else if (client.currentScreen != null || client.isPaused()) {
@@ -95,7 +98,7 @@ public class AutoEatClient implements ClientModInitializer {
             boolean normal = (player.isOnGround() || player.isTouchingWater()) && !player.getAbilities().flying
                     && !player.hasVehicle();
             // в воздухе во время прыжка наблюдение не прерываем
-            if (c.learnMode != Config.LearnMode.APPLY && moving && !player.getAbilities().flying
+            if (moving && !player.getAbilities().flying
                     && !player.hasVehicle()) {
                 Learner.get().tick(client, player, null, false);
             } else if (normal || !moving) {

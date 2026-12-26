@@ -97,7 +97,7 @@ final class Learner {
      */
     int tick(MinecraftClient client, ClientPlayerEntity player, Vec3d target, boolean control) {
         Config c = Config.get();
-        boolean train = c.learnMode != Config.LearnMode.APPLY;
+        boolean train = c.learnTrain;
         if (previous != null && control != controlling) pause(status);
         controlling = control;
         status = control ? (train ? "идёт и учится" : "идёт по весам") : "учится, наблюдая";
@@ -140,14 +140,14 @@ final class Learner {
     }
 
     private int choose(MinecraftClient client, ClientPlayerEntity player, double[] x, boolean explore) {
-        boolean random_ = explore && random.nextDouble() < epsilon();
+        boolean exploring = explore && random.nextDouble() < epsilon();
         int best = -1;
         double bestValue = -Double.MAX_VALUE;
         int allowed = 0;
         for (int a = 0; a < ACTIONS; a++) {
             if (!safe(client.world, player, a)) continue;
             allowed++;
-            if (random_) {
+            if (exploring) {
                 // равновероятный выбор одного из разрешённых действий
                 if (random.nextInt(allowed) == 0) best = a;
             } else {

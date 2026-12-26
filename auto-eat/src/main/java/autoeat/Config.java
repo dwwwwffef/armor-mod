@@ -29,19 +29,9 @@ public class Config {
     public List<Chest> baseChests = new ArrayList<>(); // сундуки базы: только открыть
     public List<Chest> fullChests = new ArrayList<>(); // заполненные склады
 
-    public boolean learnWalk = false;
+    public boolean learnWalk = false;  // модель управляет ходьбой
+    public boolean learnTrain = false; // модель учится (обновляет веса)
     public boolean learnHud = true;
-    public LearnMode learnMode = LearnMode.BOTH;
-
-    public enum LearnMode {
-        BOTH("обучение + движение"), APPLY("только применение"), TRAIN("только обучение");
-
-        public final String label;
-
-        LearnMode(String label) {
-            this.label = label;
-        }
-    }
 
     public record Chest(String world, int x, int y, int z) {}
 
@@ -59,7 +49,6 @@ public class Config {
                 // файла ещё нет или он испорчен
             }
             if (instance == null) instance = new Config();
-            if (instance.learnMode == null) instance.learnMode = LearnMode.BOTH;
         }
         return instance;
     }

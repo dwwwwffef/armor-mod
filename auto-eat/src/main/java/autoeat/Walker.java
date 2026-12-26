@@ -123,13 +123,14 @@ final class Walker {
 
         Config c = Config.get();
         int action = -1;
-        if (c.learnWalk) {
+        if (c.learnWalk || c.learnTrain) {
             BlockPos aim = path.get(Math.min(path.size() - 1, index + 2));
             Vec3d point = new Vec3d(aim.getX() + 0.5, aim.getY(), aim.getZ() + 0.5);
             // у самого конца пути и при развороте модель не управляет: нужна точность
-            boolean drive = c.learnMode != Config.LearnMode.TRAIN && fallback == 0
+            boolean drive = c.learnWalk && fallback == 0
                     && remaining > 2 && error < 30f;
-            action = Learner.get().tick(client, player, point, drive);
+            if (drive || c.learnTrain) action = Learner.get().tick(client, player, point, drive);
+            else Learner.get().pause("обычная ходьба");
             if (!drive) action = -1;
         }
         if (action >= 0 && Learner.safe(client.world, player, action)) {
