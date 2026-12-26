@@ -57,8 +57,14 @@ public class AutoEatClient implements ClientModInitializer {
 
         HudElementRegistry.addLast(Identifier.of("auto_eat", "learn"),
                 (context, tickCounter) -> LearnHud.render(context));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Learner.get().save());
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> Learner.get().save());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            Learner.get().save();
+            CameraLearner.get().save();
+        });
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            Learner.get().save();
+            CameraLearner.get().save();
+        });
 
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             while (menu.wasPressed()) {
@@ -73,7 +79,19 @@ public class AutoEatClient implements ClientModInitializer {
             tick(client);
             storage.tick(client, state != State.IDLE);
             learn(client);
+            watchCamera(client);
         });
+    }
+
+    /** Запоминаем повороты только тогда, когда камерой управляешь ты. */
+    private void watchCamera(MinecraftClient client) {
+        ClientPlayerEntity player = client.player;
+        if (!Config.get().cameraRecord || player == null || !player.isAlive() || client.currentScreen != null
+                || client.isPaused() || storage.busy()) {
+            CameraLearner.get().pause();
+        } else {
+            CameraLearner.get().watch(client, player);
+        }
     }
 
     /** Обучение на твоей ручной ходьбе и периодическое сохранение весов. */
@@ -81,6 +99,7 @@ public class AutoEatClient implements ClientModInitializer {
         if (++saveTimer >= 1200) { // раз в минуту
             saveTimer = 0;
             Learner.get().save();
+            CameraLearner.get().save();
         }
         Config c = Config.get();
         ClientPlayerEntity player = client.player;

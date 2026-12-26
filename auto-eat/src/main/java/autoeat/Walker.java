@@ -103,7 +103,7 @@ final class Walker {
         double dz = next.getZ() + 0.5 - player.getZ();
         double flat = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float) (MathHelper.atan2(dz, dx) * 180 / Math.PI) - 90f;
-        Aim.turn(player, yaw, 10f);
+        Aim.turn(player, yaw, CameraLearner.get().walkPitch(10f));
         float error = Math.abs(MathHelper.wrapDegrees(yaw - player.getYaw()));
         // при медленном повороте идём только когда смотрим куда надо, иначе будем кружить
         boolean forward = flat > 0.15 && error < (flat > 1.2 ? 25f : 8f);

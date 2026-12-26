@@ -9,7 +9,15 @@ final class LearnHud {
     static void render(DrawContext context) {
         Config c = Config.get();
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!(c.learnWalk || c.learnTrain) || !c.learnHud || client.player == null) return;
+        if (!c.learnHud || client.player == null) return;
+        if (c.cameraRecord || c.cameraReplay) {
+            CameraLearner camera = CameraLearner.get();
+            String text = "Камера: запись " + (c.cameraRecord ? "ВКЛ" : "ВЫКЛ") + ", повтор "
+                    + (c.cameraReplay ? "ВКЛ" : "ВЫКЛ") + ", поворотов " + camera.samples()
+                    + (camera.ready() ? "" : " (нужно " + CameraLearner.needed() + ")");
+            context.drawTextWithShadow(client.textRenderer, text, 4, 34, 0xFF55FFFF);
+        }
+        if (!(c.learnWalk || c.learnTrain)) return;
         Learner learner = Learner.get();
         String[] lines = {
                 "Ходьба " + (c.learnWalk ? "ВКЛ" : "ВЫКЛ") + ", обучение " + (c.learnTrain ? "ВКЛ" : "ВЫКЛ")

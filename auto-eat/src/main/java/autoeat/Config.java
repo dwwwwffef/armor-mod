@@ -32,6 +32,8 @@ public class Config {
     public boolean learnWalk = false;  // модель управляет ходьбой
     public boolean learnTrain = false; // модель учится (обновляет веса)
     public boolean learnHud = true;
+    public boolean cameraRecord = false; // запоминать твои повороты камеры
+    public boolean cameraReplay = false; // поворачивать камеру в твоей манере
 
     public record Chest(String world, int x, int y, int z) {}
 

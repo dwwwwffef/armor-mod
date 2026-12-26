@@ -10,7 +10,7 @@ public class LearnScreen extends Screen {
     private String message = "";
 
     public LearnScreen(Screen parent) {
-        super(Text.literal("Обучаемая ходьба"));
+        super(Text.literal("Обучаемая ходьба и камера"));
         this.parent = parent;
     }
 
@@ -32,7 +32,21 @@ public class LearnScreen extends Screen {
             Learner.get().reset();
             message = "Веса сброшены";
         });
-        button(x, 136, "Назад", this::close);
+        button(x, 136, 98, "Запись камеры: " + (c.cameraRecord ? "ВКЛ" : "ВЫКЛ"), () -> {
+            c.cameraRecord = !c.cameraRecord;
+            CameraLearner.get().save();
+        });
+        button(x + 102, 136, 98, "Повтор камеры: " + (c.cameraReplay ? "ВКЛ" : "ВЫКЛ"), () -> {
+            c.cameraReplay = !c.cameraReplay;
+            if (c.cameraReplay && !CameraLearner.get().ready()) {
+                message = "Мало поворотов: включи запись и поиграй сам";
+            }
+        });
+        button(x, 160, 98, "Сбросить камеру", () -> {
+            CameraLearner.get().reset();
+            message = "Камера сброшена";
+        });
+        button(x + 102, 160, 98, "Назад", this::close);
     }
 
     /** Сразу отпускает все клавиши движения и гасит горизонтальную скорость. */
@@ -48,19 +62,24 @@ public class LearnScreen extends Screen {
     }
 
     private void button(int x, int y, String label, Runnable action) {
+        button(x, y, 200, label, action);
+    }
+
+    private void button(int x, int y, int w, String label, Runnable action) {
         addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> {
             action.run();
             Config.save();
             if (client.currentScreen == this) clearAndInit();
-        }).dimensions(x, y, 200, 20).build());
+        }).dimensions(x, y, w, 20).build());
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, "Выучено шагов: " + Learner.get().steps(),
+        context.drawCenteredTextWithShadow(textRenderer, "Выучено шагов: " + Learner.get().steps()
+                        + ", поворотов камеры: " + CameraLearner.get().samples(),
                 width / 2, 18, 0xFFFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 164, 0xFFFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, message, width / 2, 188, 0xFFFFFF55);
     }
 
     @Override
