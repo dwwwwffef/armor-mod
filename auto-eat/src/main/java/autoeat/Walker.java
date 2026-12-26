@@ -10,12 +10,12 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.World;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 
 /** Простой поиск пути (по блокам, со ступенькой вверх и спуском до 3) и ходьба по нему. */
 final class Walker {
@@ -23,12 +23,20 @@ final class Walker {
 
     private static final double REACH = 3.5;
 
+    private record Node(BlockPos pos, double cost) {}
+
     private List<BlockPos> path;
     private BlockPos target;
     private int index;
     private int stuck;
     private int repaths;
     private Vec3d last = Vec3d.ZERO;
+    private boolean holdingLeft;
+    private boolean holdingRight;
+    private boolean holdingBack;
+    private double bestLeft;     // сколько точек пути оставалось в лучший момент
+    private int noProgress;      // тиков без продвижения по пути
+    private int fallback;        // тиков идти обычным способом после застревания
 
     void reset(MinecraftClient client) {
         path = null;
@@ -37,9 +45,34 @@ final class Walker {
         release(client);
     }
 
-    static void release(MinecraftClient client) {
+    /** Отпускает все клавиши движения, которые нажимал мод. */
+    void release(MinecraftClient client) {
         client.options.forwardKey.setPressed(false);
         client.options.jumpKey.setPressed(false);
+        if (holdingLeft) client.options.leftKey.setPressed(false);
+        if (holdingRight) client.options.rightKey.setPressed(false);
+        if (holdingBack) client.options.backKey.setPressed(false);
+        holdingLeft = holdingRight = holdingBack = false;
+        Learner.get().pause("пауза");
+    }
+
+    /** true, если боковую клавишу или «назад» нажал сам игрок, а не мод. */
+    boolean playerOverrides(MinecraftClient client) {
+        return client.options.backKey.isPressed() && !holdingBack
+                || client.options.leftKey.isPressed() && !holdingLeft
+                || client.options.rightKey.isPressed() && !holdingRight;
+    }
+
+    private void press(MinecraftClient client, boolean forward, boolean jump, boolean left, boolean right,
+                       boolean back) {
+        client.options.forwardKey.setPressed(forward);
+        client.options.jumpKey.setPressed(jump);
+        if (left || holdingLeft) client.options.leftKey.setPressed(left);
+        if (right || holdingRight) client.options.rightKey.setPressed(right);
+        if (back || holdingBack) client.options.backKey.setPressed(back);
+        holdingLeft = left;
+        holdingRight = right;
+        holdingBack = back;
     }
 
     static boolean inReach(ClientPlayerEntity player, BlockPos chest) {
@@ -57,6 +90,9 @@ final class Walker {
             path = find(client.world, player.getBlockPos().up(player.getY() % 1 > 0.4 ? 1 : 0), chest);
             index = 0;
             stuck = 0;
+            bestLeft = Double.MAX_VALUE;
+            noProgress = 0;
+            fallback = 0;
             last = new Vec3d(player.getX(), player.getY(), player.getZ());
             if (path == null) return Result.FAILED;
         }
@@ -71,15 +107,48 @@ final class Walker {
         float error = Math.abs(MathHelper.wrapDegrees(yaw - player.getYaw()));
         // при медленном повороте идём только когда смотрим куда надо, иначе будем кружить
         boolean forward = flat > 0.15 && error < (flat > 1.2 ? 25f : 8f);
-        client.options.forwardKey.setPressed(forward);
-        client.options.jumpKey.setPressed(player.isTouchingWater()
-                || forward && next.getY() > player.getY() + 0.6 && flat < 1.4);
+        boolean jump = player.isTouchingWater()
+                || forward && next.getY() > player.getY() + 0.6 && flat < 1.4;
+
+        // продвижение по пути: если модель топчется, на время берём обычную ходьбу
+        double remaining = path.size() - index;
+        if (remaining < bestLeft) {
+            bestLeft = remaining;
+            noProgress = 0;
+        } else if (++noProgress > 30) {
+            fallback = 40;
+            noProgress = 0;
+        }
+        if (fallback > 0) fallback--;
+
+        Config c = Config.get();
+        int action = -1;
+        if (c.learnWalk) {
+            BlockPos aim = path.get(Math.min(path.size() - 1, index + 2));
+            Vec3d point = new Vec3d(aim.getX() + 0.5, aim.getY(), aim.getZ() + 0.5);
+            // у самого конца пути и при развороте модель не управляет: нужна точность
+            boolean drive = c.learnMode != Config.LearnMode.TRAIN && fallback == 0
+                    && remaining > 2 && error < 30f;
+            action = Learner.get().tick(client, player, point, drive);
+            if (!drive) action = -1;
+        }
+        if (action >= 0 && Learner.safe(client.world, player, action)) {
+            press(client,
+                    action <= Learner.FORWARD_RIGHT,
+                    action == Learner.FORWARD_JUMP || player.isTouchingWater(),
+                    action == Learner.FORWARD_LEFT || action == Learner.LEFT,
+                    action == Learner.FORWARD_RIGHT || action == Learner.RIGHT,
+                    action == Learner.BACK);
+        } else {
+            press(client, forward, jump, false, false, false);
+        }
 
         // раз в 2 секунды проверяем, что не застряли
         if (++stuck >= 60) {
             Vec3d now = new Vec3d(player.getX(), player.getY(), player.getZ());
             if (now.distanceTo(last) < 1.0) {
                 path = null;
+                fallback = 0;
                 release(client);
                 if (++repaths > 3) return Result.FAILED;
             }
@@ -107,13 +176,19 @@ final class Walker {
     }
 
     private static List<BlockPos> find(World world, BlockPos start, BlockPos chest) {
-        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        TrailMap.refresh();
+        // Дейкстра: шаги по твоим записанным тропам дешевле, поэтому путь их предпочитает
+        PriorityQueue<Node> queue = new PriorityQueue<>((x, y) -> Double.compare(x.cost(), y.cost()));
         Map<BlockPos, BlockPos> parent = new HashMap<>();
-        queue.add(start);
+        Map<BlockPos, Double> costs = new HashMap<>();
+        queue.add(new Node(start, 0));
+        costs.put(start, 0.0);
         parent.put(start, start);
         Vec3d goal = Vec3d.ofCenter(chest);
         while (!queue.isEmpty() && parent.size() < 30_000) {
-            BlockPos at = queue.poll();
+            Node node = queue.poll();
+            BlockPos at = node.pos();
+            if (node.cost() > costs.get(at)) continue;
             if (new Vec3d(at.getX() + 0.5, at.getY() + 1.62, at.getZ() + 0.5).distanceTo(goal) <= REACH) {
                 List<BlockPos> result = new ArrayList<>();
                 for (BlockPos p = at; !p.equals(start); p = parent.get(p)) result.add(p);
@@ -129,9 +204,11 @@ final class Walker {
                     if (dy == 1 && !passable(world, at.up(2))) continue;          // некуда прыгать
                     if (dy < 0 && !passable(world, flat.up()))  continue;          // мешает блок над краем
                     if (dy < -1 && !passable(world, flat)) continue;
-                    if (!parent.containsKey(next)) {
+                    double cost = node.cost() + (TrailMap.walked(at, next) ? 0.6 : 1.0);
+                    if (cost < costs.getOrDefault(next, Double.MAX_VALUE)) {
+                        costs.put(next, cost);
                         parent.put(next, at);
-                        queue.add(next);
+                        queue.add(new Node(next, cost));
                     }
                     break;
                 }

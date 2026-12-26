@@ -1,6 +1,9 @@
 package autoeat;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
@@ -36,6 +39,7 @@ public class AutoEatClient implements ClientModInitializer {
     private int cooldown;
     private ClientPlayerEntity owner;
     private final Storage storage = new Storage();
+    private int saveTimer;
 
     @Override
     public void onInitializeClient() {
@@ -51,6 +55,11 @@ public class AutoEatClient implements ClientModInitializer {
             return ActionResult.PASS;
         });
 
+        HudElementRegistry.addLast(Identifier.of("auto_eat", "learn"),
+                (context, tickCounter) -> LearnHud.render(context));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Learner.get().save());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> Learner.get().save());
+
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             while (menu.wasPressed()) {
                 if (client.currentScreen == null) client.setScreen(new MenuScreen());
@@ -63,7 +72,36 @@ public class AutoEatClient implements ClientModInitializer {
             Pvp.tick(client);
             tick(client);
             storage.tick(client, state != State.IDLE);
+            learn(client);
         });
+    }
+
+    /** Обучение на твоей ручной ходьбе и периодическое сохранение весов. */
+    private void learn(MinecraftClient client) {
+        if (++saveTimer >= 1200) { // раз в минуту
+            saveTimer = 0;
+            Learner.get().save();
+        }
+        Config c = Config.get();
+        ClientPlayerEntity player = client.player;
+        if (!c.learnWalk) return;
+        if (player == null || client.world == null || !player.isAlive()) {
+            Learner.get().pause("ожидание");
+        } else if (client.currentScreen != null || client.isPaused()) {
+            Learner.get().pause("пауза (открыто меню)");
+        } else if (!storage.walking()) {
+            boolean moving = client.options.forwardKey.isPressed() || client.options.backKey.isPressed()
+                    || client.options.leftKey.isPressed() || client.options.rightKey.isPressed();
+            boolean normal = (player.isOnGround() || player.isTouchingWater()) && !player.getAbilities().flying
+                    && !player.hasVehicle();
+            // в воздухе во время прыжка наблюдение не прерываем
+            if (c.learnMode != Config.LearnMode.APPLY && moving && !player.getAbilities().flying
+                    && !player.hasVehicle()) {
+                Learner.get().tick(client, player, null, false);
+            } else if (normal || !moving) {
+                Learner.get().pause("ожидание");
+            }
+        }
     }
 
     private void tick(MinecraftClient client) {

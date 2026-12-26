@@ -40,6 +40,7 @@ final class Storage {
     private boolean startRun;     // идёт стартовый круг: открываем все склады
     private boolean died;         // после возрождения начать круг заново
     private int deadTicks;
+    private boolean wasLearning;
     private ClientPlayerEntity lastPlayer;
     private Vec3d from = Vec3d.ZERO;
 
@@ -48,6 +49,10 @@ final class Storage {
     /** Пока true, авто-еда не вмешивается. */
     boolean busy() {
         return state != State.IDLE && state != State.WAIT_PVP;
+    }
+
+    boolean walking() {
+        return state == State.WALK;
     }
 
     void stop(MinecraftClient client, String reason) {
@@ -134,6 +139,9 @@ final class Storage {
     void tick(MinecraftClient client, boolean eating) {
         ClientPlayerEntity player = client.player;
         Config c = Config.get();
+        // выключили обучаемую ходьбу: текущий заход останавливаем сразу
+        if (wasLearning && !c.learnWalk && busy()) stop(client, "обучаемая ходьба выключена");
+        wasLearning = c.learnWalk;
         if (player == null || client.world == null) {
             if (state != State.IDLE) stop(client, null);
             return;
@@ -177,8 +185,7 @@ final class Storage {
                 stop(client, "тебя ударил игрок");
                 return;
             }
-            if (client.options.backKey.isPressed() || client.options.leftKey.isPressed()
-                    || client.options.rightKey.isPressed()) {
+            if (walker.playerOverrides(client)) {
                 stop(client, "управление забрал ты");
                 return;
             }
@@ -238,10 +245,11 @@ final class Storage {
             }
             case WALK -> {
                 if (client.currentScreen != null) {
-                    Walker.release(client);
+                    walker.release(client);
                     return;
                 }
                 Walker.Result result = walker.tick(client, stops.get(stop).pos());
+                if (result != Walker.Result.WALKING) walker.release(client);
                 if (result == Walker.Result.ARRIVED) {
                     tries = 0;
                     next(State.OPEN);
